@@ -1,0 +1,626 @@
+\documentclass[11pt]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs,tabularx,array}
+\usepackage[shortlabels]{enumitem}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.2}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{theorem}[proposition]{Theorem}
+\newtheorem{conjecture}[proposition]{Conjecture}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\rnu}{r_\nu}
+\newcommand{\xhat}{\hat{x}}
+\newcommand{\T}{^{\top}}
+\newcommand{\tr}{\operatorname{tr}}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\Gam}{\operatorname{Gamma}}
+
+\title{Robust Amortized Filtering with Transformers\\[4pt]\large Project Outline}
+\author{Zachary Klein \and Derek Che \and Richard Zhang}
+\date{December 7, 2026}
+
+\begin{document}
+\maketitle
+
+%=====================================================================
+\section{Summary}
+
+We test whether a transformer that is given the system model (the two candidate dynamics matrices $A_a, A_b$ and the measurement vector $c$) can match the Bayes-optimal filter when the measurement noise is heavy-tailed and the dynamics may switch once. The transformer estimates the hidden state $x_t$ from $y_1,\dots,y_t$. We compare it against a Rao--Blackwellized particle filter (the Bayes optimum), IMM (the practical standard), and a theoretical lower bound that no filter can beat.
+
+\paragraph{The dynamical system.} A 2-D state, a scalar observation, $T = 60$ steps, and two candidate dynamics with at most one switch between them:
+\begin{gather*}
+x_t = A_{s_t}\, x_{t-1} + w_t, \qquad w_t \sim \N(0,\, qI_2), \qquad x_0 \sim \N(0, I_2), \\[2pt]
+y_t = c\T x_t + v_t, \qquad v_t \sim t_\nu\big(0,\ \rnu\big), \qquad \rnu = r\,\frac{\nu-2}{\nu} \quad \big(\text{so } \Var(v_t) = r \text{ for every } \nu\big), \\[2pt]
+s_t \in \{a, b\}, \qquad s_t = \begin{cases} s_1 & t < \tau \\ \text{the other mode} & t \ge \tau \end{cases}, \qquad \tau \in \{15, \dots, 45\} \ \text{(no switch w.p.\ } 1/2\text{)}.
+\end{gather*}
+Here $t_\nu(0, \rnu)$ is a Student-$t$ with $\nu$ degrees of freedom and squared scale $\rnu$, and $q = 0.05$, $r = 0.1$. Section~\ref{sec:setup} gives the full generative process.
+
+\medskip
+\noindent
+\begin{tabularx}{\linewidth}{@{}l Y@{}}
+\toprule
+Given to every method & $A_a, A_b$ (the two candidate dynamics), $c$, $\nu$, $q$, $r$; the switching prior (the transformer learns it from its training data) \\
+Unknown, inferred from $y_{1:t}$ & the state $x_t$, the starting mode $s_1$, whether and when the switch happens ($\tau$), which steps are outliers ($\lambda_t$) \\
+Goal & $\xhat_t = \E[x_t \mid y_{1:t},\, A_a, A_b, c, \nu]$, the minimum-MSE estimate of the state \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\noindent
+\begin{tabularx}{\linewidth}{@{}l Y Y@{}}
+\toprule
+Track & Owns & Delivers to the others \\
+\midrule
+Theory and evaluation & Lower bound, outlier-rejection theorem, variational Student-$t$ filter, all metrics and figures & Bound curves, influence curves, the theory section \\
+Filters & Data generator and test set, clairvoyant KF, 64-history bank, IMM, Rao--Blackwellized PF & The test set and every baseline's estimates \\
+Transformer & Model, training, sanity checks, ablations & Trained checkpoint and its estimates on the test set \\
+\bottomrule
+\end{tabularx}
+
+\paragraph{Decisions already made.}
+\begin{itemize}
+  \item The model receives $A_a, A_b, c$ and $\nu$, and estimates $x$. Predicting $y$ from $y$ alone (the in-context system-identification setting) is out of scope.
+  \item The state is 2-D with a scalar observation. There is no sweep over state dimension.
+  \item The degrees of freedom $\nu$ share one fixed noise variance $r$, so $\nu$ changes only the tail shape, and one transformer is conditioned on $\nu$ (Section~\ref{sec:dof}).
+  \item Theory covers three pieces: the lower bound, outlier rejection, and the variational filter. Detection-delay theory is cut.
+\end{itemize}
+
+%=====================================================================
+\section{Motivation}
+
+In real filtering problems the system model is known, and the hard part is inferring the state. We therefore give the transformer $A$ and $c$ and ask it for $\E[x_t \mid y_{1:t}]$. This makes it a candidate replacement for a Bayesian filter, not a system-identification method.
+
+\subsection{Filters are used with known physics}
+\begin{itemize}
+  \item \textbf{Apollo.} Stanley Schmidt's group at NASA Ames adapted Kalman's 1960 filter for midcourse navigation of the Apollo spacecraft. The dynamics came from orbital mechanics, and the measurement model came from the geometry of the onboard optical sightings~\cite{mcgee1985}.
+  \item \textbf{Aerospace and drones today.} GPS/INS navigation, rocket guidance and quadrotor state estimation all run Kalman-type filters. $A$ comes from Newtonian kinematics (position integrates velocity), and $c$ from the sensor's geometry and calibration~\cite{grewal2010}.
+  \item In each case the unknown is the state (position, velocity, attitude), not the physics. A learned filter that discards the known model solves a harder problem than practitioners face.
+\end{itemize}
+
+\subsection{Real systems break the Kalman filter's assumptions in two ways}
+\begin{itemize}
+  \item \textbf{Outliers.} GPS multipath, radar clutter and sensor glitches produce occasional huge errors. Heavy-tailed noise models these. Under heavy tails the Kalman filter is only the best \emph{linear} filter, and a single outlier drags its estimate by an amount proportional to the outlier's size.
+  \item \textbf{Regime switches.} Aircraft alternate between straight flight and coordinated turns, rockets drop stages, actuators fail. Tracking systems model this with a small set of known modes and use IMM~\cite{blom1988}.
+  \item Combined, these force the filter to tell an isolated surprise (an outlier, to ignore) from a persistent one (a switch, to follow). The optimal filter then has no closed form and needs particle methods, which are slow and random. A transformer that matches it in one deterministic forward pass would be a practical amortized filter.
+\end{itemize}
+
+\subsection{\texorpdfstring{Predicting $y$ from $y$ answers a different question}{Predicting y from y answers a different question}}
+The reference papers~\cite{akram2026,vladarean2026,dudley2026} hide $A$ and $c$ and predict the next observation. That tests in-context system identification. It cannot recover $x$, because the state is not identifiable from $y$ alone. For any orthogonal matrix $O$, the rotated system below gives every $y$ sequence exactly the same probability:
+\[
+x'_t = O\,x_t, \qquad A' = O A O\T, \qquad c' = O\,c
+\quad\Longrightarrow\quad c'^{\top} x'_t = c\T x_t, \qquad O\,(qI)\,O\T = qI.
+\]
+With $A$ and $c$ given, this ambiguity disappears and estimating $x$ is well-posed.
+
+Training with squared error on $x_t$ makes the transformer learn the posterior mean, the minimum-MSE estimate:
+\[
+\xhat_t = \E\left[x_t \mid y_{1:t},\, A_a, A_b, c, \nu\right] = \arg\min_{f}\ \E\,\big\|f(y_{1:t}) - x_t\big\|^2 .
+\]
+It does not learn the full posterior $p(x_t \mid y_{1:t})$. The posterior mean is what the particle filter and IMM report, so all methods are compared on equal terms.
+
+\subsection{Relation to learned filters}
+KalmanNet~\cite{revach2022} also learns a filter with a known model, by learning the Kalman gain. Goel and Bartlett~\cite{goel2024} show a transformer can represent a Kalman filter. As far as we know, no prior work tests whether a learned filter recovers Bayes-optimal behaviour under heavy-tailed noise plus regime switching, measured against a lower bound and an outlier-rejection theorem.
+
+%=====================================================================
+\section{Problem setup}\label{sec:setup}
+
+Each sequence has a 2-D state, a scalar observation, $T = 60$ steps, two candidate dynamics matrices, and at most one switch between them. Every ingredient is drawn fresh per sequence.
+
+\subsection{Model}
+The mode $s_t \in \{a, b\}$ is the one that produces $x_t$. Use this convention everywhere: generator, filters, bound and metrics.
+\begin{gather*}
+x_0 \sim \N(0, I_2), \qquad
+x_t = A_{s_t}\, x_{t-1} + w_t, \quad w_t \sim \N(0, qI_2), \qquad
+y_t = c\T x_t + v_t, \qquad t = 1, \dots, T, \\[4pt]
+v_t = \sqrt{\rnu}\,\frac{\varepsilon_t}{\sqrt{\lambda_t}}, \qquad
+\rnu = r\,\frac{\nu-2}{\nu}, \qquad
+\varepsilon_t \sim \N(0,1), \\[2pt]
+\lambda_t \sim \Gam\!\left(\tfrac{\nu}{2},\ \text{rate } \tfrac{\nu}{2}\right)
+\qquad (r_\infty = r,\ \lambda_t \equiv 1 \text{ when } \nu = \infty).
+\end{gather*}
+This makes $v_t$ Student-$t$ with $\nu$ degrees of freedom and squared scale $\rnu$. Its variance is the same for every $\nu$, so $\nu$ changes only the shape:
+\[
+\Var(v_t) = \rnu \cdot \frac{\nu}{\nu - 2} = r \qquad \text{for every } \nu > 2 .
+\]
+Every Student-$t$ computation (particle filter, variational filter, robust IMM, influence curve, bound) uses $\rnu$, never $r$. Saving $\lambda_t$ marks exactly which steps were outliers (small $\lambda_t$).
+
+\subsection{Ingredients}
+\noindent
+\begin{tabularx}{\linewidth}{@{}l Y@{}}
+\toprule
+Ingredient & Choice \\
+\midrule
+Dynamics $A_a, A_b$ & Each drawn independently: 50/50 oscillating ($\rho R(\phi)$, $\phi \sim U[0,\pi]$, $\rho \sim U[0.5, 0.95]$) or non-oscillating ($U \operatorname{diag}(\lambda_1, \lambda_2) U\T$, $|\lambda_i| \sim U[0.5, 0.95]$, random signs). Reuse \texttt{sample\_A} from the plan. \\
+Measurement $c$ & Random unit vector, fixed within a sequence \\
+Noise levels & $q = 0.05$ (process), $r = 0.1$ (measurement noise variance, the same at every $\nu$), both fixed \\
+Process noise & Gaussian. Heavy-tailed process noise is out of scope. \\
+Tail parameter $\nu$ & Drawn per sequence; see Section~\ref{sec:dof} \\
+Length & $T = 60$, $x_0 \sim \N(0, I)$ \\
+\bottomrule
+\end{tabularx}
+
+\subsection{Regime switch}
+\begin{enumerate}
+  \item Draw $A_a$ and $A_b$. Both are given to the model in this fixed order.
+  \item Draw the starting mode $s_1 \in \{a, b\}$ with probability $1/2$ each.
+  \item With probability $1/2$ there is no switch. Otherwise draw $\tau$ uniformly from $\{15, \dots, 45\}$ (31 values).
+  \item $s_t = s_1$ for $t < \tau$, and $s_t$ is the other mode for $t \ge \tau$.
+\end{enumerate}
+This gives four equally likely cases: stay in $a$, stay in $b$, $a \to b$, $b \to a$. The filter must infer the starting mode as well as the switch. The hazard (the probability of switching at $t$, given no switch yet) is the same whichever mode the sequence starts in:
+\[
+h_t = \frac{\tfrac{1}{2}\cdot\tfrac{1}{31}}{1 - \tfrac{1}{2}\cdot\tfrac{t-15}{31}} \quad \text{for } t \in \{15, \dots, 45\}, \qquad h_t = 0 \text{ otherwise}.
+\]
+This gives $h_{15} = 1/62 \approx 1.6\%$ and $h_{45} = 1/32$. Prior weights: $P(\text{no switch}) = 1/2$ and $P(\text{switch at a given } \tau) = 1/62$, each split equally between the two starting modes.
+
+\subsection{Saved per sequence}
+$y$ ($T$), $x$ ($T{+}1 \times 2$, including $x_0$), $s$ ($T$; $0 = a$, $1 = b$), $\tau$ ($-1$ if none), $\lambda$ ($T$), $A$ ($2 \times 2 \times 2$, stacked $[A_a, A_b]$), $c$ (2), $\nu$ (\texttt{np.inf} for Gaussian).
+
+%=====================================================================
+\section{\texorpdfstring{Degrees of freedom $\nu$}{Degrees of freedom nu}}\label{sec:dof}
+
+One transformer is trained on a continuous range of $\nu$ and receives $1/\nu$ as an input. The noise \emph{variance} $r$ is held fixed across $\nu$, so $\nu$ changes only the shape of the noise, not its size.
+
+\subsection{Fixed variance, not fixed scale}
+Heavy tails describe the shape of a distribution: the probability of a large error decays like a power law (about $|v|^{-\nu}$ for a Student-$t$), not like $e^{-v^2/2}$. At the same variance, a heavier-tailed distribution is necessarily more concentrated in the centre and has more mass far out, with less on the shoulders in between. So at fixed variance, lowering $\nu$ gives a sharper core plus rare huge values. That is the heavy-tail shape itself.
+
+Holding the variance at $r$ holds the signal-to-noise ratio fixed, so $\nu$ is the only thing that changes across the test grid:
+
+\medskip
+\noindent
+\begin{tabularx}{\linewidth}{@{}c c c c Y@{}}
+\toprule
+$\nu$ & Variance & Squared scale $\rnu = r(\nu-2)/\nu$ & Excess kurtosis $6/(\nu-4)$ & What the data looks like \\
+\midrule
+$\infty$ & $r$ & $r$ & $0$ & Gaussian \\
+10 & $r$ & $0.8\,r$ & $1$ & Slightly sharper core, rare outliers \\
+5 & $r$ & $0.6\,r$ & $6$ & Sharp core, regular outliers \\
+3 & $r$ & $r/3$ & infinite ($\nu \le 4$) & Very sharp core, frequent large outliers \\
+\bottomrule
+\end{tabularx}
+
+\paragraph{Consequences.}
+\begin{itemize}
+  \item The variance is finite for every $\nu > 2$, and we use $\nu \ge 3$. For $\nu \le 4$ the fourth moment is infinite, so squared errors are themselves heavy-tailed. Report medians and bootstrap intervals.
+  \item Every Student-$t$ computation uses the squared scale $\rnu = r(\nu-2)/\nu$, not $r$. Using $r$ by mistake makes a filter assume a core up to $3\times$ too wide (at $\nu = 3$). This is the most likely bug, so give it a unit test.
+  \item The Kalman filter uses $R = r$ at every $\nu$. It is linear, so its MSE depends only on second moments and is \textbf{identical for every $\nu$}. Any gain over it is purely the value of exploiting the tail shape.
+  \item The optimal filter should improve as $\nu$ falls, because a sharper core carries more information per observation. The bound's effective variance falls from $r$ to $0.5\,r$ at $\nu = 3$ (Section~\ref{sec:theory}). This is the headline comparison, Prediction~2 of the plan PDF.
+  \item Holding the scale fixed instead would only rescale the noise separately at each $\nu$: the ratio between the Kalman filter and the bound comes out the same. Fixed variance is chosen because it keeps the signal-to-noise ratio constant across $\nu$.
+\end{itemize}
+
+\subsection{\texorpdfstring{One model conditioned on $\nu$}{One model conditioned on nu}}
+In the parameters-given setting, $\nu$ is part of the known sensor model, like a datasheet value. So the model is told $\nu$, just as every baseline is.
+
+\medskip
+\noindent
+\begin{tabularx}{\linewidth}{@{}l c Y@{}}
+\toprule
+Design & Training runs & Verdict \\
+\midrule
+One model per $\nu$ & 4 & Not used. Four runs, and it cannot interpolate between grid values. \\
+One model, $\nu$ hidden & 1 & Ablation only, if time allows. The model must infer $\nu$ from about 60 steps, so it can't match filters that are told $\nu$. \\
+\textbf{One model, $1/\nu$ given as input} & \textbf{1} & \textbf{Main design.} One run, a fair comparison, covers every $\nu$. \\
+\bottomrule
+\end{tabularx}
+
+\paragraph{Training distribution, per sequence.}
+\[
+\frac{1}{\nu} =
+\begin{cases}
+0 \ \ (\text{Gaussian}) & \text{with probability } 0.2,\\[2pt]
+u \sim U\!\left[0, \tfrac{1}{3}\right] & \text{otherwise}
+\end{cases}
+\qquad\Longrightarrow\qquad \nu \in [3, \infty).
+\]
+The point mass at 0 gives the model plenty of clean sequences. We use $1/\nu$ rather than $\nu$ because tail weight varies smoothly in $1/\nu$, and the Gaussian case is the finite value $0$. Evaluation is on a separate test set at each of $\nu \in \{3, 5, 10, \infty\}$.
+
+\subsection{What each method receives}
+\noindent
+\begin{tabularx}{\linewidth}{@{}l c Y c Y c@{}}
+\toprule
+Method & $A_a, A_b, c$ & $\nu$ & $q, r$ & Switch prior & $\tau$, mode path \\
+\midrule
+Transformer & Input & $1/\nu$ input & Fixed in training & Learned from training data & No \\
+Rao--Blackwellized PF & Yes & Yes & Yes & Exact $h_t$ & No \\
+IMM, robust IMM & Yes & Yes (robust IMM) & Yes & Constant switch probability $p$ & No \\
+64-history bank & Yes & Assumes Gaussian, variance $r$ & Yes & Exact & No \\
+Clairvoyant KF & Yes & Uses $R = r$, Gaussian (best linear) & Yes & --- & Yes (reference) \\
+Lower bound & Yes & Yes & Yes & --- & Yes (genie bound) \\
+\bottomrule
+\end{tabularx}
+
+%=====================================================================
+\section{Theory track}\label{sec:theory}
+
+The theory track produces three results that set expectations before any training: a floor on every filter's error (Proposition~\ref{prop:bound}), a theorem that the optimal filter ignores huge outliers (Theorem~\ref{thm:outlier} and Conjecture~\ref{conj:mode}), and the variational Student-$t$ filter used in robust IMM. Together they cover the report's Quality criterion, which asks for equations, an algorithm box or a theorem.
+
+\subsection{Lower bound on any filter's error}
+
+\begin{proposition}[Posterior Cram\'er--Rao bound]\label{prop:bound}
+Condition on the mode path $s_{1:T}$. For any estimator $\xhat_t$ built from $y_{1:t}$,
+\[
+\E\,\|\xhat_t - x_t\|^2 \;\ge\; \tr\big(J_t^{-1}\big), \qquad
+J_0 = I, \qquad
+J_t = \big(qI + A_{s_t} J_{t-1}^{-1} A_{s_t}\T\big)^{-1} + I_\nu\, c\,c\T,
+\]
+where $I_\nu$ is the Fisher information of a Student-$t$ location with squared scale $\rnu$:
+\[
+I_\nu = \frac{\nu + 1}{(\nu + 3)\, \rnu} = \frac{\nu(\nu + 1)}{(\nu - 2)(\nu + 3)\, r}.
+\]
+\end{proposition}
+
+In words: the bound is the Kalman filter's covariance recursion with the measurement variance $r$ replaced by $1/I_\nu$. The Kalman filter itself keeps $R = r$ at every $\nu$, so $r \cdot I_\nu$ is the largest gain any filter can get from the tail shape, per observation:
+\[
+\frac{1}{I_\nu} = r\,\frac{(\nu-2)(\nu+3)}{\nu(\nu+1)}, \qquad\qquad r \cdot I_\nu = \frac{\nu(\nu+1)}{(\nu-2)(\nu+3)} .
+\]
+
+\begin{center}
+\begin{tabular}{@{}cccc@{}}
+\toprule
+$\nu$ & Kalman filter's $R$ & Bound's effective variance $1/I_\nu$ & Ratio $r \cdot I_\nu$ (largest possible gain) \\
+\midrule
+$\infty$ & $r$ & $r$ & 1 \\
+10 & $r$ & $0.95\,r$ & 1.06 \\
+5 & $r$ & $0.8\,r$ & 1.25 \\
+3 & $r$ & $0.5\,r$ & 2 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Derivation.}
+\begin{enumerate}[label=\textbf{Step \arabic*.}, leftmargin=*, align=left]
+  \item Start from the general recursion of Tichavsk\'y et al.~\cite{tichavsky1998}:
+  \[
+  J_t = D^{22}_t - D^{21}_t\big(J_{t-1} + D^{11}_t\big)^{-1} D^{12}_t .
+  \]
+  \item For linear-Gaussian dynamics with $Q = qI$ and the Student-$t$ measurement:
+  \begin{gather*}
+  D^{11}_t = A_{s_t}\T Q^{-1} A_{s_t}, \qquad D^{12}_t = \big(D^{21}_t\big)\T = -A_{s_t}\T Q^{-1}, \\
+  D^{22}_t = Q^{-1} + \E\big[-\nabla^2_{x_t} \log p(y_t \mid x_t)\big] = Q^{-1} + I_\nu\, c\,c\T .
+  \end{gather*}
+  \item Apply the Woodbury identity to get the form in Proposition~\ref{prop:bound}.
+  \item Derive $I_\nu$ from the Student-$t$ score, then substitute $\rnu = r(\nu-2)/\nu$:
+  \[
+  \frac{\partial}{\partial v}\log p(v) = -\frac{(\nu+1)\,v}{\nu\, \rnu + v^2}, \qquad
+  I_\nu = \E\!\left[\Big(\frac{\partial}{\partial v}\log p(v)\Big)^{2}\right] = \frac{\nu+1}{(\nu+3)\, \rnu} .
+  \]
+  \item Switching: a filter that does not know the mode path is a special case of one that does, so the bound conditioned on the path also bounds every filter. Compute it per test sequence along that sequence's true path, then average.
+\end{enumerate}
+
+\paragraph{Checks and caveats.}
+\begin{itemize}
+  \item At $\nu = \infty$ the clairvoyant Kalman filter attains the bound exactly. Make this a unit test: the two traces must agree to numerical precision.
+  \item At every $\nu$ the clairvoyant Kalman filter's MSE equals that $\nu = \infty$ bound, because a linear filter's error depends only on the variance $r$. Check it on each $\nu$'s test set: a Kalman error that changes with $\nu$ means the noise variance is wrong in the generator.
+  \item For $\nu < \infty$ the bound is not attained. The gap between the PF and the bound combines how loose the bound is with the cost of not knowing $\tau$.
+  \item Right after a switch this genie bound is loosest, because it knows $\tau$. Svensson~\cite{svensson2010} gives tighter bounds for switching systems; cite as further reading only.
+  \item Deliverable: \texttt{pcrb(A\_path, c, nu, q, r)} returns a length-$T$ array of $\tr(J_t^{-1})$. Here $r$ is the variance; the function converts it to $\rnu$.
+\end{itemize}
+
+\subsection{Outlier rejection}
+
+Work in one update step. The predicted prior is $x \sim \N(m, P)$, the observation is $y = c\T x + v$ with $v$ Student-$t$ ($\nu$, squared scale $\rnu$), the innovation is $e = y - c\T m$, and $S_0 = c\T P c$. Given $\lambda$ the update is a Kalman update, so the exact posterior mean is
+\begin{gather*}
+\E[x \mid y] = m + P c\; \psi(e), \qquad
+\psi(e) = e \cdot \E\!\left[\frac{1}{S_0 + \rnu/\lambda} \,\middle|\, e\right], \\[2pt]
+p(\lambda \mid e) \propto \Gam\!\left(\lambda;\tfrac{\nu}{2},\tfrac{\nu}{2}\right)\, \N\!\left(e;\, 0,\, S_0 + \tfrac{\rnu}{\lambda}\right).
+\end{gather*}
+$\psi(e)$ is the influence curve: how far the estimate moves along $Pc$ for a surprise of size $e$.
+
+\begin{theorem}[to state and prove for this model]\label{thm:outlier}
+For $\nu = \infty$ the influence curve is a straight line, the Kalman update. For finite $\nu$ it returns to zero and the posterior covariance returns to $P$: a huge outlier is ignored.
+\[
+\nu = \infty:\ \ \psi(e) = \frac{e}{S_0 + r}; \qquad\qquad
+\nu < \infty:\ \ \lim_{|e|\to\infty} \psi(e) = 0, \quad \lim_{|e|\to\infty} \operatorname{Cov}[x \mid y] = P .
+\]
+\end{theorem}
+
+\begin{proof}[Proof sketch]
+For large $|e|$ the posterior on $\lambda$ concentrates where $\rnu/\lambda$ is about $e^2$. Then
+\[
+\lambda \approx \frac{\rnu}{e^2}, \qquad \frac{1}{S_0 + \rnu/\lambda} \le \frac{\lambda}{\rnu}
+\quad\Longrightarrow\quad
+|\psi(e)| \le \frac{|e|\;\E[\lambda \mid e]}{\rnu} = O\!\left(\frac{1}{|e|}\right).
+\]
+The general result, that a heavy-tailed likelihood with a light-tailed prior resolves conflict in favour of the prior, is due to Dawid~\cite{dawid1973} and O'Hagan~\cite{ohagan1979}; O'Hagan and Pericchi~\cite{ohagan2012} review it.
+\end{proof}
+
+\begin{conjecture}[filter level, tested empirically]\label{conj:mode}
+With the switching prior, one huge outlier leaves the Bayes filter's mode probabilities almost unchanged, because the Student-$t$ likelihood is nearly flat across modes. Only a run of disagreeing observations moves them.
+\end{conjecture}
+Test this with the PF; it is the formal version of ``ignore an isolated surprise, follow a persistent one''.
+
+\paragraph{Computation.}
+\begin{itemize}
+  \item Evaluate $\psi(e)$ by 1-D quadrature over $\lambda$ (a grid in $\log\lambda$, or \texttt{scipy.integrate.quad}), for $e$ from $-20\sqrt{r}$ to $20\sqrt{r}$ ($\sqrt{r}$ is the noise standard deviation at every $\nu$) and $\nu \in \{3, 5, 10, \infty\}$.
+  \item Use a representative $P$: the steady-state Kalman covariance for one sampled $A$.
+  \item On one figure, plot the exact Bayes curve, the variational filter's curve (run its update on the same $m, P$) and the Kalman line.
+  \item Prediction for the experiments: the PF's and the transformer's empirical influence curves rise, then fall back, and peak earlier for smaller $\nu$.
+  \item Deliverable: \texttt{influence\_exact(e, S0, nu, r)}, where $r$ is the variance and $\rnu$ is computed inside.
+\end{itemize}
+
+\subsection{\texorpdfstring{Variational Student-$t$ filter}{Variational Student-t filter}}
+
+The variational filter is a closed-form approximate Student-$t$ update: an iteratively reweighted Kalman update. It approximates the posterior as $q(x)\,q(\lambda)$ and alternates between the two factors. The predict step is the ordinary Kalman predict.
+
+\begin{algorithm}[h]
+\caption{Variational Student-$t$ update (one time step)}
+\begin{algorithmic}[1]
+\Require predicted $m^-, P^-$; observation $y$; $c$, $\nu$, $r$; iterations $n_{\mathrm{it}} \in [5, 10]$
+\State $\rnu \gets r(\nu-2)/\nu$, \quad $\E[\lambda] \gets 1$
+\For{$k = 1, \dots, n_{\mathrm{it}}$}
+  \State $R \gets \rnu / \E[\lambda]$, \quad $S \gets c\T P^- c + R$, \quad $K \gets P^- c / S$
+  \State $m \gets m^- + K\,(y - c\T m^-)$, \quad $P \gets P^- - K\, c\T P^-$
+  \State $\Delta \gets (y - c\T m)^2 + c\T P\, c$
+  \State $\E[\lambda] \gets (\nu + 1) / (\nu + \Delta / \rnu)$
+\EndFor
+\State \Return $m, P, \E[\lambda]$
+\end{algorithmic}
+\end{algorithm}
+
+A large residual gives a small $\E[\lambda]$, a larger effective noise and a smaller gain. Its influence curve redescends approximately (plan PDF, Eq.~11). It is an approximation: the mean-field assumption ignores the dependence between $x$ and $\lambda$, and when the truth is a mix of ``outlier'' and ``real'' it commits to roughly one.
+
+\paragraph{Use in robust IMM.} Each mode $j$ runs this update instead of the Kalman update. Its mode likelihood uses the Student-$t$ density below. The exact predictive is not Student-$t$, so state this as an approximation in the report.
+\[
+p(y_t \mid \text{mode } j) \approx t_\nu\!\left(y_t;\ \ c\T m_j^-,\ \ \text{scale}^2 = c\T P_j^- c + \rnu\right).
+\]
+Deliverable: \texttt{vb\_update(m\_pred, P\_pred, y, c, nu, r, iters)} returning $(m, P, \E[\lambda])$, where $r$ is the variance and $\rnu$ is computed inside. The filter track plugs it into IMM.
+
+\paragraph{References for this track.} Van Trees~\cite{vantrees1968} and Tichavsk\'y et al.~\cite{tichavsky1998} for the bound; Dawid~\cite{dawid1973}, O'Hagan~\cite{ohagan1979} and O'Hagan and Pericchi~\cite{ohagan2012} for outlier rejection; S\"arkk\"a and Nummenmaa~\cite{sarkka2009}, Pich\'e et al.~\cite{piche2012}, Roth et al.~\cite{roth2013}, Agamennoni et al.~\cite{agamennoni2012} and Huang et al.~\cite{huang2017} for the variational filter.
+
+%=====================================================================
+\section{Filter track}
+
+The filter track builds five estimators, all from one Kalman predict/update routine: the clairvoyant Kalman filter, the 64-history bank, IMM, robust IMM, and the Rao--Blackwellized particle filter. The particle filter is the Bayes-optimal ceiling. IMM is what a practitioner would deploy.
+
+\medskip
+\noindent
+{\small
+\begin{tabularx}{\linewidth}{@{}l Y Y Y Y l@{}}
+\toprule
+Method & Role & Exact? & Handles outliers & Handles the switch & Cost per step \\
+\midrule
+Clairvoyant KF & Reference line, sanity check & Exact at $\nu = \infty$, given the true mode path & No (best linear) & Is told the mode path & 1 KF \\
+64-history bank & Exact Bayes at $\nu = \infty$; validates the PF & Exact at $\nu = \infty$ only & No & Exact prior, by enumeration & 64 KFs \\
+IMM & Practical baseline & Approximate & No & Markov prior, merged to 2 Gaussians & 2 KFs + mixing \\
+Robust IMM & Practical robust baseline (optional) & Approximate & Yes (variational update) & Markov prior & $2 \times n_{\mathrm{it}}$ updates \\
+\textbf{RB particle filter} & \textbf{Bayes-optimal ceiling} & \textbf{Converges to exact as $N \to \infty$} & \textbf{Yes (samples $\lambda$)} & \textbf{Exact prior (samples the mode)} & \textbf{$N$ KFs} \\
+\bottomrule
+\end{tabularx}
+}
+
+\subsection{Running a Kalman filter with two matrices}
+A Kalman filter needs one $A$ at each step. With two candidate matrices there are only two honest options:
+\begin{itemize}
+  \item \textbf{Be told which mode is active at each step.} That is the clairvoyant KF: at step $t$ it predicts with $A_{s_t}$, the true mode. It is not a fair competitor, because it knows the start mode and $\tau$. It is the reference line for what perfect knowledge of the switch buys. With $R = r$, the true noise variance at every $\nu$, it is the best linear filter given the mode path.
+  \item \textbf{Run one Kalman filter per hypothesis and weigh them by how well they predict.} That is what the bank and IMM do, in two different ways.
+\end{itemize}
+
+\subsection{The 64-history bank, and why it is not IMM}
+Under our prior a sequence can only follow 64 mode histories: 2 starting modes $\times$ (no switch, or a switch at one of the 31 times $\tau = 15, \dots, 45$). The bank runs one Kalman filter along each history:
+\begin{enumerate}
+  \item Give each history its prior weight: $1/4$ for each of the 2 no-switch histories, $1/124$ for each of the 62 switch histories ($\tfrac12 \times \tfrac1{62}$). These sum to 1.
+  \item At each step, multiply each history's weight by its predictive likelihood, using $R = r$.
+  \item The estimate is the weighted average of the 64 means.
+\end{enumerate}
+\begin{gather*}
+w_{h,t} \propto w_{h,t-1}\; \N\!\left(y_t;\ c\T m^-_{h,t},\ c\T P^-_{h,t}\, c + r\right), \\[2pt]
+w_{h,0} = \begin{cases} 1/4 & \text{no switch} \\ 1/124 & \text{switch at } \tau \end{cases}, \qquad
+\xhat_t = \sum_{h=1}^{64} w_{h,t}\, m_{h,t}.
+\end{gather*}
+Under Gaussian noise this is the exact Bayes filter: no approximation, no randomness. It only works because our prior allows a single switch. A real Markov switching system has $2^T$ possible histories (about $10^{18}$ at $T = 60$), so you can't enumerate them. That is why IMM exists.
+
+\paragraph{IMM.} IMM~\cite{blom1988} assumes the mode follows a Markov chain that can switch at every step, with probability $p$. To stop the number of histories exploding, after each step it collapses everything into one Gaussian per mode by moment matching. Each step:
+\begin{enumerate}
+  \item \textbf{Mix.} Blend the two filters into a starting point for each mode.
+  \item \textbf{Filter.} Each mode runs a Kalman predict with its own $A_j$ and an update with $R = r$, and records its likelihood $L_j$.
+  \item \textbf{Reweight} the mode probabilities.
+  \item \textbf{Output} the probability-weighted state.
+\end{enumerate}
+\begin{align*}
+&\text{Mix:} && \bar{c}_j = \sum_i \Pi_{ij}\,\mu_i, \qquad \mu_{i\mid j} = \frac{\Pi_{ij}\,\mu_i}{\bar{c}_j}, \qquad \Pi = \begin{pmatrix} 1-p & p \\ p & 1-p \end{pmatrix}, \\
+& && m^0_j = \sum_i \mu_{i\mid j}\, m_i, \qquad P^0_j = \sum_i \mu_{i\mid j}\Big[P_i + (m_i - m^0_j)(m_i - m^0_j)\T\Big], \\
+&\text{Filter:} && L_j = \N\!\left(y_t;\ c\T m^-_j,\ S_j\right), \qquad S_j = c\T P^-_j c + r, \\
+&\text{Reweight:} && \mu_j = \frac{L_j\, \bar{c}_j}{\sum_k L_k\, \bar{c}_k}, \\
+&\text{Output:} && \xhat_t = \sum_j \mu_j\, m_j .
+\end{align*}
+Start with $\mu = [1/2, 1/2]$, which handles the random starting mode. IMM is approximate in two ways. It merges Gaussians every step, and its prior is wrong: it allows switches outside $t = 15$--$45$ and switching back. Setting $p$ is a tuning choice. Report the best value from $p \in \{0.001, 0.003, 0.01, 0.03, 0.1\}$; the natural value is $1/62 \approx 0.016$. Sweeping $p$ also gives the outlier-vs-switch trade-off curve for free: large $p$ reacts fast to switches but chases outliers.
+
+\subsection{Rao--Blackwellized particle filter (the Bayes optimum)}
+Only two things break linearity: the mode and the noise precision $\lambda_t$. Each particle samples those and runs an exact Kalman filter for $x$ (the mixture Kalman filter of Chen and Liu~\cite{chen2000}). A particle carries a mode $s$, a flag \texttt{has\_switched}, a mean $m$, a covariance $P$ and a weight $w$.
+
+\begin{algorithm}[h]
+\caption{Rao--Blackwellized particle filter for one sequence}
+\begin{algorithmic}[1]
+\Require $y_{1:T}$; $A_a, A_b, c$; $\nu, q, r$; hazard $h_t$; $N$ particles
+\State $\rnu \gets r(\nu-2)/\nu$
+\State For each particle $i$: $s^{(i)} \sim \{a, b\}$ uniformly, \texttt{has\_switched}$^{(i)} \gets$ False, $m^{(i)} \gets 0$, $P^{(i)} \gets I$, $w^{(i)} \gets 1/N$
+\For{$t = 1, \dots, T$}
+  \For{each particle $i$}
+    \If{not \texttt{has\_switched}$^{(i)}$ and $u \sim U[0,1] < h_t$} \Comment{before predict: $s_t$ produces $x_t$}
+      \State flip $s^{(i)}$; \texttt{has\_switched}$^{(i)} \gets$ True
+    \EndIf
+    \State $m^{(i)} \gets A_{s^{(i)}} m^{(i)}$, \quad $P^{(i)} \gets A_{s^{(i)}} P^{(i)} A_{s^{(i)}}\T + qI$ \Comment{predict}
+    \State $\lambda^{(i)} \sim \Gam(\tfrac{\nu}{2}, \text{rate } \tfrac{\nu}{2})$ \quad ($\lambda^{(i)} = 1$ if $\nu = \infty$)
+    \State $w^{(i)} \gets w^{(i)} \cdot \N\big(y_t;\ c\T m^{(i)},\ c\T P^{(i)} c + \rnu/\lambda^{(i)}\big)$ \Comment{weight, $\rnu$ never $r$}
+    \State $K \gets P^{(i)} c \,/\, \big(c\T P^{(i)} c + \rnu/\lambda^{(i)}\big)$
+    \State $m^{(i)} \gets m^{(i)} + K\,(y_t - c\T m^{(i)})$, \quad $P^{(i)} \gets P^{(i)} - K\, c\T P^{(i)}$ \Comment{update}
+  \EndFor
+  \State normalise $w$; \quad $\xhat_t \gets \sum_i w^{(i)} m^{(i)}$; \quad $\Pr(s_t = b) \gets \sum_i w^{(i)}\, \mathbf{1}[s^{(i)} = b]$
+  \If{$\mathrm{ESS} = 1/\sum_i (w^{(i)})^2 < N/2$} resample \EndIf
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Implementation notes.}
+\begin{itemize}
+  \item Vectorise over sequences and particles: arrays of shape $(J, N, 2)$ and $(J, N, 2, 2)$. At $N = 1{,}000$ the full test set is about $3 \times 10^8$ particle-steps, minutes in numpy.
+  \item Only about $1.6\%$ of particles switch at each step in the window, so $N = 1{,}000$ leaves roughly 16 tracking a new switch per step. The convergence check below catches it if that is not enough.
+  \item Sampling $\lambda$ from its prior is enough for a scalar observation. If outlier steps show weight collapse, sample $\lambda$ from a grid weighted by the likelihood instead.
+\end{itemize}
+
+\paragraph{Validation} (both required before any results are reported).
+\begin{itemize}
+  \item At $\nu = \infty$ the PF must match the 64-history bank, up to Monte Carlo error.
+  \item At $\nu = 3$, the MSE at $N \in \{1{,}000,\ 3{,}000,\ 10{,}000\}$ must stop changing. This is the evidence that the PF is the Bayes optimum.
+\end{itemize}
+
+\paragraph{References for this track.} Kalman~\cite{kalman1960}; Blom and Bar-Shalom~\cite{blom1988} and Bar-Shalom et al.~\cite{barshalom2001} for IMM; Gordon et al.~\cite{gordon1993} for the bootstrap PF; Chen and Liu~\cite{chen2000}, Doucet et al.~\cite{doucet2000} and Doucet et al.~\cite{doucet2001} for Rao--Blackwellized PF and jump Markov linear systems.
+
+%=====================================================================
+\section{Transformer track}
+
+A small causal transformer reads one token per time step, holding $y_t$ plus the system parameters, and outputs $\xhat_t$ at every position. It is trained on freshly generated sequences with squared error against the true state. It is checked first in the Gaussian case, where the exact answer is known.
+
+\subsection{Inputs and outputs}
+\begin{itemize}
+  \item \textbf{Token $t$}: 12 numbers, $[\,y_t,\ \operatorname{vec}(A_a)\ (4),\ \operatorname{vec}(A_b)\ (4),\ c\ (2),\ 1/\nu\ (1)\,]$. The parameters repeat on every token, which is simpler and more robust than prefix tokens.
+  \item \textbf{Embedding:} a linear map from 12 to $d$, plus learned positional embeddings for 60 positions.
+  \item \textbf{Causal mask}, so the output at position $t$ uses only $y_1, \dots, y_t$. It is a filter, not a smoother.
+  \item \textbf{State head:} linear $d \to 2$, giving $\xhat_t$, the estimate of $\E[x_t \mid y_{1:t}, A_a, A_b, c, \nu]$.
+  \item \textbf{Mode head (recommended, cheap):} linear $d \to 1$, a logit for $P(s_t = b)$. The label is already saved, and it allows a direct comparison with the PF's mode probability for Conjecture~\ref{conj:mode} and switch detection.
+  \item \textbf{Prediction head (planned, optional):} linear $d \to 2$, giving $\xhat_{t+1 \mid t}$, the estimate of $\E[x_{t+1} \mid y_{1:t}, A_a, A_b, c, \nu]$, the counterpart of the Kalman predict step. Real systems use the predicted estimate to gate measurements, to coast through sensor dropouts, and for control. It is trained against the same saved \texttt{x}, so it needs no new data. With switching it is a mixture over the two modes, not $A$ times the filtered estimate. The headline metrics do not use it.
+\end{itemize}
+In symbols, the token and the training loss:
+\begin{gather*}
+\text{token}_t = \big[\,y_t,\ \operatorname{vec}(A_a),\ \operatorname{vec}(A_b),\ c,\ 1/\nu\,\big] \in \mathbb{R}^{12}, \\[2pt]
+\mathcal{L} = \frac{1}{T}\sum_{t=1}^{T} \big\|\xhat_t - x_t\big\|^2 \;+\; 0.1 \cdot \frac{1}{T}\sum_{t=1}^{T} \mathrm{BCE}\big(\hat{p}_t,\ \mathbf{1}[s_t = b]\big).
+\end{gather*}
+With the prediction head, add $\frac{1}{T-1}\sum_{t=1}^{T-1} \big\|\xhat_{t+1\mid t} - x_{t+1}\big\|^2$. The output at position $T$ has no target and is dropped, and $\xhat_{1\mid 0} = 0$ is the prior mean, so it is not learned.
+
+\subsection{Model and training}
+\noindent
+\begin{tabularx}{\linewidth}{@{}l Y@{}}
+\toprule
+Setting & Value \\
+\midrule
+Architecture & GPT-2 style, pre-LayerNorm, causal \\
+Size & 4--6 layers, $d = 128$, 4 heads, MLP $4d$, about 1M parameters \\
+Loss & $\mathcal{L}$ above: mean squared state error plus $0.1\times$ binary cross-entropy on the mode head \\
+Data & Fresh sequences every step from the generator, with the $\nu$ distribution in Section~\ref{sec:dof}. Generate on GPU in torch, or prefetch from numpy. \\
+Optimiser & AdamW, learning rate $3\times10^{-4}$, 1k warmup steps, cosine decay, weight decay 0.01, gradient clipping 1.0 \\
+Batch, steps & 256--512 sequences, 50k--100k steps or until validation MSE stops falling \\
+Validation & A fixed seeded set, scored against the PF's MSE every few thousand steps \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+Do not clip or normalise $y$. Outliers are the signal the model must learn to discount.
+
+\subsection{Sanity checks, in order}
+\begin{enumerate}
+  \item \textbf{Gaussian, no switch} ($\nu = \infty$, no $\tau$): MSE within about 5\% of the clairvoyant Kalman filter, which is exact here. If not, there is a pipeline bug, and no later result can be trusted. Run this first, before the full training.
+  \item \textbf{Gaussian with switching:} close to the 64-history bank, which is exact here.
+  \item \textbf{Full distribution:} compare against the PF at each $\nu \in \{3, 5, 10, \infty\}$.
+\end{enumerate}
+
+\subsection{Ablations, if time allows, in priority order}
+\begin{enumerate}
+  \item \textbf{Zero out $A_a, A_b, c$ in the input.} If MSE barely changes, the model ignores the physics. This is the key check that it uses the given model.
+  \item \textbf{Model size:} $L \in \{2, 4, 8\}$, giving several points for the accuracy-vs-compute plot.
+  \item \textbf{Hide $\nu$:} the cost of not knowing the tail weight.
+\end{enumerate}
+Deliverable: \texttt{predict(batch)} returning \texttt{x\_hat} $(J, T, 2)$ and \texttt{p\_b} $(J, T)$ (and \texttt{x\_pred} $(J, T, 2)$ if the prediction head is trained), plus the checkpoint and the training config, for reproducibility.
+
+%=====================================================================
+\section{Evaluation}
+
+Every method is scored on one seeded test set against the true state $x_t$. There are four metrics and four core figures, and each theory result has an experiment that tests it.
+
+\subsection{Test sets}
+\begin{itemize}
+  \item \textbf{Main:} 2,000 sequences at each $\nu \in \{3, 5, 10, \infty\}$, 8,000 in total. All hidden quantities are saved: $x, s, \tau, \lambda, A, c, \nu$.
+  \item \textbf{Outlier injection:} 500 no-switch sequences per $\nu$. Each is run twice: as generated, and with $y_{t_o} \leftarrow y_{t_o} + a\sqrt{r}$ ($a$ noise standard deviations) at $t_o = 30$, for $a \in \{0, 1, 2, 3, 5, 10, 20\}$. Everything else is identical, so the difference isolates the outlier. Use more values of $a$ than the plan PDF did, so the curve's turn is visible.
+\end{itemize}
+
+\subsection{Metrics}
+\begin{enumerate}
+  \item \textbf{Accuracy.} Per-step MSE, averaged over $t$. Report the mean and the median with bootstrap 95\% intervals, since errors are heavy-tailed. Also report efficiency $=$ bound / MSE: 1 means the method attains the floor.
+  \item \textbf{Influence.} The shift $\Delta\xhat_{t_o}(a)$, projected onto the direction $Pc$ and as a norm, plotted against $a$; also the excess error over the next 10 steps. Test Conjecture~\ref{conj:mode} with the shift in $P(\text{mode} = b)$.
+  \item \textbf{Switch response.} Re-index switching sequences by $k = t - \tau$ for $k = -5, \dots, 15$ and average the error. The window stops at 15 because $\tau$ can be as late as 45 with $T = 60$. Report peak error, recovery time $R$ (the first $k$ after which the error stays within 10\% of the clairvoyant KF) and excess cumulative error $\Delta^{\mathrm{sw}}$. Split by how different the regimes are (tertiles of $\|A_a - A_b\|_F$); different regimes should recover faster.
+  \item \textbf{Compute.} FLOPs and wall-clock time per sequence on the same machine, for the PF at $N \in \{100, 300, 1{,}000, 3{,}000, 10{,}000\}$ and the transformer at each size. Report wall-clock both batched on GPU and for a single sequence.
+\end{enumerate}
+
+\paragraph{Definitions for metrics 1--3.} $M$ is the number of test sequences, $\xhat^{\,j}_t$ is a method's estimate on sequence $j$, and ``clair'' is the clairvoyant Kalman filter.
+\begin{gather*}
+\mathrm{MSE}(t) = \frac{1}{M}\sum_{j=1}^{M} \big\|\xhat^{\,j}_t - x^{j}_t\big\|^2, \qquad
+\text{efficiency}(t) = \frac{\frac{1}{M}\sum_{j=1}^{M} \tr\big(J^{\,j}_t\big)^{-1}}{\mathrm{MSE}(t)}, \\[4pt]
+\Delta\xhat_{t_o}(a) = \xhat^{\,\mathrm{inj}}_{t_o}(a) - \xhat^{\,\mathrm{orig}}_{t_o}, \qquad \text{injection: } y_{t_o} \leftarrow y_{t_o} + a\sqrt{r}, \\[4pt]
+E^{\mathrm{sw}}(k) = \frac{1}{M_{\mathrm{sw}}}\sum_{j:\ \tau_j \text{ exists}} \big\|\xhat^{\,j}_{\tau_j + k} - x^{j}_{\tau_j + k}\big\|^2, \qquad k = -5, \dots, 15, \\[4pt]
+R = \min\Big\{k \ge 0 :\ E^{\mathrm{sw}}(k') \le 1.1\, E^{\mathrm{sw}}_{\mathrm{clair}}(k')\ \ \forall k' \ge k\Big\}, \qquad
+\Delta^{\mathrm{sw}} = \sum_{k=0}^{15}\Big(E^{\mathrm{sw}}(k) - E^{\mathrm{sw}}_{\mathrm{clair}}(k)\Big).
+\end{gather*}
+
+\subsection{Each prediction and its test}
+\noindent
+{\small
+\begin{tabularx}{\linewidth}{@{}Y l l c@{}}
+\toprule
+Prediction & Source & Test & Figure \\
+\midrule
+Every method's MSE $\ge$ bound; the clairvoyant KF attains it at $\nu = \infty$ & Proposition~\ref{prop:bound} & Metric 1 & F1 \\
+The Kalman filter's MSE is the same at every $\nu$; the bound falls to half at $\nu = 3$, and the PF should fall with it & Fixed-variance noise; KF is linear & Metric 1 & F1 \\
+Bayes influence curve redescends, earlier for smaller $\nu$; the Kalman curve is a line & Theorem~\ref{thm:outlier} & Metric 2 vs exact $\psi(e)$ & F2 \\
+One outlier barely moves the mode probability; a switch moves it within a few steps & Conjecture~\ref{conj:mode} & Metrics 2 and 3 & F3 \\
+More different regimes are detected faster & Plan PDF, Eq.~13 (informal) & Metric 3, by tertile & F3 \\
+Transformer cost is flat in $N$; PF error falls as $N$ grows & Compute analysis & Metric 4 & F4 \\
+\bottomrule
+\end{tabularx}
+}
+
+\subsection{Figures for the report}
+\begin{itemize}
+  \item \textbf{F1, headline:} MSE against $\nu$ for every method, with the bound as a line. The Kalman filter should be flat; the gap below it is the value of handling heavy tails.
+  \item \textbf{F2:} influence curves. Left panel: theory (exact Bayes, variational, Kalman). Right panel: empirical (PF, IMM, robust IMM, transformer).
+  \item \textbf{F3:} switch-aligned error curves, with the mode probability around an injected outlier against around a real switch.
+  \item \textbf{F4:} error against compute, PF curve over $N$, transformer points by size.
+\end{itemize}
+The 6-page limit fits about four figures and one main results table.
+
+%=====================================================================
+\begin{thebibliography}{99}\small
+\setlength{\itemsep}{1pt}
+
+\item[] \emph{Note: these entries were written from memory, not looked up. Check venue, volume and pages for each one before it goes into the report.}
+
+\bibitem{vantrees1968} H.~L. Van Trees. \emph{Detection, Estimation, and Modulation Theory, Part I.} Wiley, 1968.
+\bibitem{tichavsky1998} P.~Tichavsk\'y, C.~H. Muravchik, A.~Nehorai. Posterior Cram\'er--Rao bounds for discrete-time nonlinear filtering. \emph{IEEE Trans.\ Signal Processing}, 46(5):1386--1396, 1998.
+\bibitem{svensson2010} L.~Svensson. On the Bayesian Cram\'er--Rao bound for Markovian switching systems. \emph{IEEE Trans.\ Signal Processing}, 58(9):4507--4516, 2010.
+\bibitem{dawid1973} A.~P. Dawid. Posterior expectations for large observations. \emph{Biometrika}, 60(3):664--667, 1973.
+\bibitem{ohagan1979} A.~O'Hagan. On outlier rejection phenomena in Bayes inference. \emph{J.\ Royal Statistical Society B}, 41(3):358--367, 1979.
+\bibitem{ohagan2012} A.~O'Hagan, L.~Pericchi. Bayesian heavy-tailed models and conflict resolution: a review. \emph{Brazilian J.\ Probability and Statistics}, 26(4):372--401, 2012.
+\bibitem{sarkka2009} S.~S\"arkk\"a, A.~Nummenmaa. Recursive noise adaptive Kalman filtering by variational Bayesian approximations. \emph{IEEE Trans.\ Automatic Control}, 54(3):596--600, 2009.
+\bibitem{agamennoni2012} G.~Agamennoni, J.~I. Nieto, E.~M. Nebot. Approximate inference in state-space models with heavy-tailed noise. \emph{IEEE Trans.\ Signal Processing}, 60(10), 2012.
+\bibitem{piche2012} R.~Pich\'e, S.~S\"arkk\"a, J.~Hartikainen. Recursive outlier-robust filtering and smoothing for nonlinear systems using the multivariate Student-$t$ distribution. \emph{IEEE MLSP}, 2012.
+\bibitem{roth2013} M.~Roth, E.~\"Ozkan, F.~Gustafsson. A Student's $t$ filter for heavy tailed process and measurement noise. \emph{IEEE ICASSP}, 2013.
+\bibitem{huang2017} Y.~Huang, Y.~Zhang, N.~Li, J.~Chambers. A novel robust Student's $t$-based Kalman filter. \emph{IEEE Trans.\ Aerospace and Electronic Systems}, 53(3), 2017.
+\bibitem{kalman1960} R.~E. Kalman. A new approach to linear filtering and prediction problems. \emph{J.\ Basic Engineering}, 82(1):35--45, 1960.
+\bibitem{blom1988} H.~A.~P. Blom, Y.~Bar-Shalom. The interacting multiple model algorithm for systems with Markovian switching coefficients. \emph{IEEE Trans.\ Automatic Control}, 33(8):780--783, 1988.
+\bibitem{barshalom2001} Y.~Bar-Shalom, X.~R. Li, T.~Kirubarajan. \emph{Estimation with Applications to Tracking and Navigation.} Wiley, 2001.
+\bibitem{gordon1993} N.~J. Gordon, D.~J. Salmond, A.~F.~M. Smith. Novel approach to nonlinear/non-Gaussian Bayesian state estimation. \emph{IEE Proceedings F}, 140(2):107--113, 1993.
+\bibitem{chen2000} R.~Chen, J.~S. Liu. Mixture Kalman filters. \emph{J.\ Royal Statistical Society B}, 62(3):493--508, 2000.
+\bibitem{doucet2000} A.~Doucet, N.~de Freitas, K.~Murphy, S.~Russell. Rao-Blackwellised particle filtering for dynamic Bayesian networks. \emph{UAI}, 2000.
+\bibitem{doucet2001} A.~Doucet, N.~J. Gordon, V.~Krishnamurthy. Particle filters for state estimation of jump Markov linear systems. \emph{IEEE Trans.\ Signal Processing}, 49(3):613--624, 2001.
+\bibitem{mcgee1985} L.~A. McGee, S.~F. Schmidt. Discovery of the Kalman filter as a practical tool for aerospace and industry. \emph{NASA Technical Memorandum 86847}, 1985.
+\bibitem{grewal2010} M.~S. Grewal, A.~P. Andrews. Applications of Kalman filtering in aerospace 1960 to the present. \emph{IEEE Control Systems Magazine}, 30(3):69--78, 2010.
+\bibitem{revach2022} G.~Revach, N.~Shlezinger, X.~Ni, A.~L. Escoriza, R.~J.~G. van Sloun, Y.~C. Eldar. KalmanNet: neural network aided Kalman filtering for partially known dynamics. \emph{IEEE Trans.\ Signal Processing}, 70:1532--1547, 2022.
+\bibitem{goel2024} G.~Goel, P.~Bartlett. Can a transformer represent a Kalman filter? \emph{L4DC}, PMLR 242:1502--1512, 2024.
+\bibitem{akram2026} U.~Akram, H.~Vikalo. Transformers as implicit state estimators: in-context learning in dynamical systems. \emph{TMLR}, 2026.
+\bibitem{vladarean2026} M.-L. Vladarean, X.~Zhang, S.~Sra. On learning linear dynamical systems in context with attention layers. \emph{ICLR}, 2026.
+\bibitem{dudley2026} C.~Dudley, Y.~Bi, X.~Liu, S.~Oymak. In-context learning under regime change. arXiv:2604.16988, 2026.
+\end{thebibliography}
+
+\end{document}
