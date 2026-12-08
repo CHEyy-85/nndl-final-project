@@ -145,7 +145,7 @@ Every Student-$t$ computation (particle filter, variational filter, robust IMM, 
 \toprule
 Ingredient & Choice \\
 \midrule
-Dynamics $A_a, A_b$ & Each drawn independently: 50/50 oscillating ($\rho R(\phi)$, $\phi \sim U[0,\pi]$, $\rho \sim U[0.5, 0.95]$) or non-oscillating ($U \operatorname{diag}(\lambda_1, \lambda_2) U\T$, $|\lambda_i| \sim U[0.5, 0.95]$, random signs). Reuse \texttt{sample\_A} from the plan. \\
+Dynamics $A_a, A_b$ & Each mode is a damped rotation $\rho\,R(\phi)$, with damping $\rho \sim U[0.8, 0.98]$ and rotation per step $\phi \sim U[0^\circ, 60^\circ]$, drawn independently for the two modes and redrawn until $|\phi_a - \phi_b| \ge 30^\circ$. This replaces \texttt{sample\_A} from the plan; see the note below. \\
 Measurement $c$ & Random unit vector, fixed within a sequence \\
 Noise levels & $q = 0.05$ (process), $r = 0.1$ (measurement noise variance, the same at every $\nu$), both fixed \\
 Process noise & Gaussian. Heavy-tailed process noise is out of scope. \\
@@ -153,6 +153,26 @@ Tail parameter $\nu$ & Drawn per sequence; see Section~\ref{sec:dof} \\
 Length & $T = 60$, $x_0 \sim \N(0, I)$ \\
 \bottomrule
 \end{tabularx}
+
+\paragraph{Why damped rotations, and not the plan's \texttt{sample\_A}.} The plan drew each mode independently, with every eigenvalue modulus in $[0.5, 0.95]$, random signs, and rotation angles up to $180^\circ$. Two problems showed up. With eigenvalues as small as 0.5, most of each state is fresh process noise, so the problem is nearly memoryless. Negative eigenvalues and angles near $180^\circ$ make the state flip sign every step, which is physically unusual. Restricting to smooth, positive dynamics alone makes the two modes look alike, so the switch becomes hard to detect. Requiring the two modes to rotate at clearly different rates fixes this: it is the familiar case of a target that changes its turn rate. We computed exact steady-state Kalman quantities (Gaussian noise) on 3,000 random systems per setting:
+
+\medskip
+\noindent
+{\small
+\begin{tabularx}{\linewidth}{@{}Y c c c c@{}}
+\toprule
+Quantity (median over systems) & Plan & $|\lambda| \in [0.8, 0.98]$, any sign & Positive, $\phi \le 90^\circ$ & \textbf{Chosen} \\
+\midrule
+KF error $\div$ error of the best estimate from $y_t$ alone (value of history and dynamics) & 0.86 & 0.64 & 0.83 & \textbf{0.62} \\
+Error of a KF using the wrong mode $\div$ the right one (value of knowing the mode) & 1.33 & 1.87 & 1.49 & \textbf{1.82} \\
+Steps for the exact filter to reach 95\% on the true mode & 22 & 6 & 16 & \textbf{7} \\
+Fraction of systems needing more than 15 steps & 0.64 & 0.27 & 0.51 & \textbf{0.11} \\
+\bottomrule
+\end{tabularx}
+}
+
+\medskip
+\noindent The chosen setting makes both effects measurable, with smooth trajectories that oscillate with a period of at least 6 steps or drift slowly. It also fits in $T = 60$: for 90\% of systems the Kalman filter has settled by $t = 21$ and puts 99\% of its weight on the last 27 observations. The cost is diversity: there is no non-oscillating family with two distinct real eigenvalues, though small $\phi$ gives slowly drifting systems. The signal-to-noise ratio $c\T\Sigma c / r$ has median 2.4 (10--90\%: 1.5--6.8).
 
 \subsection{Regime switch}
 \begin{enumerate}

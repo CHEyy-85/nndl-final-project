@@ -32,7 +32,7 @@ The constants are $q = 0.05$ and $r = 0.1$, the same for every sequence. When $\
 
 | Ingredient | Distribution |
 |---|---|
-| $A_a$, $A_b$ | Drawn independently. With probability 1/2 oscillating, $\rho R(\phi)$ with $\phi \sim U[0, \pi]$ and $\rho \sim U[0.5, 0.95]$. Otherwise non-oscillating, $U \operatorname{diag}(\lambda_1, \lambda_2) U^\top$ with $U$ a random rotation, $\lvert\lambda_i\rvert \sim U[0.5, 0.95]$ and random signs. |
+| $A_a$, $A_b$ | Each mode is a damped rotation $\rho R(\phi)$: damping $\rho \sim U[0.8, 0.98]$, rotation per step $\phi \sim U[0^\circ, 60^\circ]$, drawn independently for the two modes and redrawn until $\lvert\phi_a - \phi_b\rvert \ge 30^\circ$. Trajectories are smooth (no sign flips), the history matters, and the two modes differ enough that a switch is detectable within a few steps. The outline PDF gives the numbers behind this choice. |
 | $c$ | A random unit vector, fixed within the sequence. |
 | Starting mode $s_1$ | $a$ or $b$, with probability 1/2 each. |
 | Switch | No switch with probability 1/2. Otherwise $\tau \sim U\{15, \dots, 45\}$ (31 values), with $s_t = s_1$ for $t < \tau$ and $s_t$ the other mode for $t \ge \tau$. |
@@ -129,18 +129,45 @@ Every function takes the variance `r` and computes $r_\nu$ inside.
 - Empirical $\mathrm{Var}(v) \approx r$ at every $\nu \in \{3, 5, 10, \infty\}$. At $\nu = 3$ the sample variance converges slowly, so also check that the median of $\lvert v\rvert$ matches the Student-$t$ value for scale $\sqrt{r_\nu}$.
 - `lam == 1` exactly when `nu == inf`.
 - `tau` is in $\{15, \dots, 45\} \cup \{-1\}$, and `s` agrees with `tau` and `s[:, 0]` as in Section 3. About half of the sequences have `tau == -1`, and about half start in each mode.
-- `np.linalg.norm(c, axis=1) == 1`, and every eigenvalue of $A_a$ and $A_b$ has modulus at most $0.95$.
+- `np.linalg.norm(c, axis=1) == 1`. Each of $A_a$, $A_b$ has the form $\rho R(\phi)$ with $\rho \in [0.8, 0.98]$, $\phi \in [0^\circ, 60^\circ]$, and $\lvert\phi_a - \phi_b\rvert \ge 30^\circ$.
 - `x[:, 1:]` matches `A_path @ x[:, :-1]` up to the process noise, and `v` matches `sqrt(r_nu) * eps / sqrt(lam)`.
 - At $\nu = \infty$ with no switch, the clairvoyant KF's MSE matches the trace of its steady-state posterior covariance.
 
-### 8. Planned layout
+### 8. Layout and usage
 
 ```
-src/generator.py          sample_A, generate(J, rng, nu=None, switch="prior"), make_tokens, a_path
-src/kalman.py             kf_predict, kf_update: the one routine every filter is built on
+src/generator.py          the generator: generate, train_stream, make_tokens, a_path, inject, load, save
+tests/test_generator.py   the checks of Section 7:  python -m pytest tests -q
 scripts/make_test_sets.py writes data/test/ and data/val/ with the seeds above
-data/test/, data/val/     committed .npz files
-results/<method>/         prediction files in the format of Section 5
+data/test/, data/val/     committed .npz files (made with numpy 2.4.3)
+src/kalman.py             (to do) kf_predict, kf_update: the one routine every filter is built on
+results/<method>/         (to do) prediction files in the format of Section 5
 ```
 
-In `generate`, `nu=None` draws $\nu$ from the training mix; a float fixes it (`np.inf` for Gaussian). `switch="none"` forces `tau = -1`, which is used for the injection sets.
+Run everything from the repo root.
+
+```python
+from src.generator import generate, train_stream, make_tokens, a_path, inject, load
+
+# Training (transformer): endless fresh batches from the training mix of nu
+for tokens, batch in train_stream(batch_size=512, seed=10_000):  # seed >= 10,000
+    x_target = batch["x"][:, 1:]        # (B, T, 2) target for the state head
+    s_target = batch["s"]               # (B, T)    target for the mode head (1 = b)
+    ...                                 # tokens: (B, T, 12) float32; torch.from_numpy(tokens)
+
+# Evaluation: load a fixed test file
+d = load("data/test/main_nu3.npz")      # dict with the keys of Section 3
+A_path = a_path(d)                      # (J, T, 2, 2), for the clairvoyant KF and the bound
+tokens = make_tokens(d)                 # (J, T, 12)
+
+# Injection: one run per a in d["a_grid"]
+d = load("data/test/inject_nu3.npz")
+y_inj = inject(d["y"], a=10.0, t_o=int(d["t_o"]))
+```
+
+In `generate(J, rng, nu=None, switch="prior")`:
+- `rng` is a `np.random.Generator` or an int seed. An int seed is stored under `seed`.
+- `nu=None` draws $\nu$ from the training mix; a float fixes it (`np.inf` for Gaussian).
+- `switch="none"` forces `tau = -1`, which is used for the injection sets.
+
+A batch of 512 takes about 4 ms on a laptop CPU, so the generator will not slow training down.
