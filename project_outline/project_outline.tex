@@ -94,7 +94,7 @@ In real filtering problems the system model is known, and the hard part is infer
 
 \subsection{Real systems break the Kalman filter's assumptions in two ways}
 \begin{itemize}
-  \item \textbf{Outliers.} GPS multipath, radar clutter and sensor glitches produce occasional huge errors. Heavy-tailed noise models these. Under heavy tails the Kalman filter is only the best \emph{linear} filter, and a single outlier drags its estimate by an amount proportional to the outlier's size.
+  \item \textbf{Outliers.} GPS multipath, radar clutter and sensor glitches produce occasional huge errors. The typical mechanism is a sensor that usually behaves as specified, plus a second mechanism that occasionally produces a gross error: the bulk of the errors stays the same and rare large ones are added. Heavy-tailed noise models these; Section~\ref{sec:dof} explains how our fixed-variance experiment relates to this picture. Under heavy tails the Kalman filter is only the best \emph{linear} filter, and a single outlier drags its estimate by an amount proportional to the outlier's size.
   \item \textbf{Regime switches.} Aircraft alternate between straight flight and coordinated turns, rockets drop stages, actuators fail. Tracking systems model this with a small set of known modes and use IMM~\cite{blom1988}.
   \item Combined, these force the filter to tell an isolated surprise (an outlier, to ignore) from a persistent one (a switch, to follow). The optimal filter then has no closed form and needs particle methods, which are slow and random. A transformer that matches it in one deterministic forward pass would be a practical amortized filter.
 \end{itemize}
@@ -219,7 +219,28 @@ $\infty$ & $r$ & $r$ & $0$ & Gaussian \\
   \item Every Student-$t$ computation uses the squared scale $\rnu = r(\nu-2)/\nu$, not $r$. Using $r$ by mistake makes a filter assume a core up to $3\times$ too wide (at $\nu = 3$). This is the most likely bug, so give it a unit test.
   \item The Kalman filter uses $R = r$ at every $\nu$. It is linear, so its MSE depends only on second moments and is \textbf{identical for every $\nu$}. Any gain over it is purely the value of exploiting the tail shape.
   \item The optimal filter should improve as $\nu$ falls, because a sharper core carries more information per observation. The bound's effective variance falls from $r$ to $0.5\,r$ at $\nu = 3$ (Section~\ref{sec:theory}). This is the headline comparison, Prediction~2 of the plan PDF.
-  \item Holding the scale fixed instead would only rescale the noise separately at each $\nu$: the ratio between the Kalman filter and the bound comes out the same. Fixed variance is chosen because it keeps the signal-to-noise ratio constant across $\nu$.
+  \item Holding the scale fixed instead changes the noise variance with $\nu$. Because $q$ stays fixed, that changes the balance between process and measurement noise, so the Kalman filter, the bound and their ratio all shift with $\nu$ for a reason other than tail shape. Fixed variance avoids this: it keeps the signal-to-noise ratio constant across $\nu$.
+\end{itemize}
+
+\paragraph{What fixed variance does and does not model.} Heavy tails constrain only the tails; what happens to the centre depends on what is held fixed as $\nu$ falls:
+
+\medskip
+\noindent
+\begin{tabularx}{\linewidth}{@{}l Y Y@{}}
+\toprule
+Held fixed & Lowering $\nu$ does this & Matches \\
+\midrule
+The core (fixed scale) & Same typical errors, more large ones; the variance grows ($3\times$ at $\nu = 3$) & A real sensor that glitches more often. The Kalman filter's error grows as $\nu$ falls, and the optimal filter's grows much less: the bound's effective variance is $r(\nu+3)/(\nu+1)$, i.e.\ $1.5r$ against the Kalman filter's $3r$ at $\nu = 3$. \\
+\textbf{The variance (ours)} & Typical errors shrink (the core is $0.58\times$ as wide at $\nu = 3$) to pay for the outliers & Noise of equal power but different shape. The Kalman filter's error is flat in $\nu$, while the optimal filter's falls. \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+So at $\nu = 3$ the typical observation in our data is \emph{more} precise than in the Gaussian case, which is not how a glitching sensor behaves. We keep fixed variance because it changes only the shape, and frame it accordingly in the report:
+\begin{itemize}
+  \item The comparison is at \textbf{equal noise power}. The Kalman filter, as the best linear filter, gets exactly the same error at every $\nu$.
+  \item The gap to the optimal filter is the \textbf{price of linearity}. Because of the outliers, the Kalman filter must set $R = r$, so it cannot exploit the sharp core. A nonlinear filter trusts typical observations and discounts extreme ones. That is the same robustness that protects against a glitching sensor, measured without changing the noise level.
+  \item The plot therefore reads ``the robust filter gets better as tails get heavier'', not ``the Kalman filter breaks''. The optional fixed-core experiment in Section~\ref{sec:eval} produces the second picture.
 \end{itemize}
 
 \subsection{\texorpdfstring{One model conditioned on $\nu$}{One model conditioned on nu}}
@@ -556,7 +577,7 @@ Do not clip or normalise $y$. Outliers are the signal the model must learn to di
 Deliverable: \texttt{predict(batch)} returning \texttt{x\_hat} $(J, T, 2)$ and \texttt{p\_b} $(J, T)$ (and \texttt{x\_pred} $(J, T, 2)$ if the prediction head is trained), plus the checkpoint and the training config, for reproducibility.
 
 %=====================================================================
-\section{Evaluation}
+\section{Evaluation}\label{sec:eval}
 
 Every method is scored on one seeded test set against the true state $x_t$. There are four metrics and four core figures, and each theory result has an experiment that tests it.
 
@@ -564,6 +585,11 @@ Every method is scored on one seeded test set against the true state $x_t$. Ther
 \begin{itemize}
   \item \textbf{Main:} 2,000 sequences at each $\nu \in \{3, 5, 10, \infty\}$, 8,000 in total. All hidden quantities are saved: $x, s, \tau, \lambda, A, c, \nu$.
   \item \textbf{Outlier injection:} 500 no-switch sequences per $\nu$. Each is run twice: as generated, and with $y_{t_o} \leftarrow y_{t_o} + a\sqrt{r}$ ($a$ noise standard deviations) at $t_o = 30$, for $a \in \{0, 1, 2, 3, 5, 10, 20\}$. Everything else is identical, so the difference isolates the outlier. Use more values of $a$ than the plan PDF did, so the curve's turn is visible.
+  \item \textbf{Optional, only if the main results are done early: fixed core.} 2,000 sequences per $\nu \in \{3, 5, 10, \infty\}$ with squared scale $r$, the Gaussian core, at every $\nu$. The variance is then $r\nu/(\nu-2)$: $3r$, $1.67r$ and $1.25r$. This is the glitching-sensor picture, where the Kalman filter's error grows as $\nu$ falls.
+  \begin{itemize}
+    \item The filters need no change: they are told $\nu$ and the noise level. Add a second Kalman filter tuned to the core, $R = r$, as a practitioner would from a datasheet. It is overconfident and should be badly hurt by outliers.
+    \item The transformer has never seen these noise levels. It needs the noise variance as a 13th token entry, with the variance drawn per training sequence (for example log-uniform on $[r, 3r]$), which is the plan's ``later, noise level per sequence''. The data contract would gain a per-sequence \texttt{r}. The main experiment is unaffected.
+  \end{itemize}
 \end{itemize}
 
 \subsection{Metrics}
