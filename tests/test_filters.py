@@ -1,0 +1,117 @@
+"""Checks for src/kalman.py and src/filters.py:  python -m pytest tests -q"""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src import generator as g  # noqa: E402
+from src.filters import bank64, mode_histories, rbpf  # noqa: E402
+from src.kalman import kf_predict, kf_update, switch_hazard  # noqa: E402
+
+
+def mse(z, x):
+    return ((z - x) ** 2).sum(-1).mean()
+
+
+@pytest.fixture(scope="module")
+def gauss_batch():
+    return g.generate(150, 4242, nu=np.inf)
+
+
+@pytest.fixture(scope="module")
+def t3_batch():
+    return g.generate(300, 4243, nu=3.0)
+
+
+# ---------------------------------------------------------------- kalman.py
+
+def test_kf_update_matches_textbook():
+    rng = np.random.default_rng(0)
+    L = rng.normal(size=(2, 2)); P = L @ L.T + np.eye(2)
+    m, c, y, Rv = rng.normal(size=2), np.array([0.6, 0.8]), 0.3, 0.1
+    S = c @ P @ c + Rv
+    K = P @ c / S
+    m2, P2, ll = kf_update(m, P, y, c, Rv)
+    np.testing.assert_allclose(m2, m + K * (y - c @ m))
+    np.testing.assert_allclose(P2, P - np.outer(K, c @ P))
+    np.testing.assert_allclose(ll, -0.5 * (np.log(2 * np.pi * S) + (y - c @ m) ** 2 / S))
+    A = rng.normal(size=(2, 2))
+    m3, P3 = kf_predict(m, P, A, 0.05)
+    np.testing.assert_allclose(m3, A @ m)
+    np.testing.assert_allclose(P3, A @ P @ A.T + 0.05 * np.eye(2))
+
+
+def test_hazard_reproduces_prior():
+    t = np.arange(1, g.T + 1)
+    h = switch_hazard(t)
+    assert np.all(h[(t < g.TAU_MIN) | (t > g.TAU_MAX)] == 0)
+    surv = np.concatenate([[1.0], np.cumprod(1 - h)])[:-1]     # P(no switch before t)
+    p_tau = surv * h                                           # P(switch at t | start mode)
+    np.testing.assert_allclose(p_tau[g.TAU_MIN - 1:g.TAU_MAX], 1 / 62)
+    np.testing.assert_allclose(np.prod(1 - h), 0.5)
+
+
+# ---------------------------------------------------------------- bank64
+
+def test_histories_cover_generator_paths():
+    paths, logp = mode_histories(g.T)
+    assert paths.shape == (64, g.T) and len({p.tobytes() for p in paths}) == 64
+    np.testing.assert_allclose(np.exp(logp).sum(), 1.0)
+    b = g.generate(300, 7, nu=np.inf)
+    keys = {p.tobytes() for p in paths.astype(b["s"].dtype)}
+    assert all(row.tobytes() in keys for row in b["s"])
+
+
+# ---------------------------------------------------------------- rbpf
+
+def test_rbpf_shapes_and_reproducible(gauss_batch):
+    b = gauss_batch
+    out1 = rbpf(b["y"][:7], b["A"][:7], b["c"][:7], b["u"][:7], N=50, seed=3, chunk=3)
+    out2 = rbpf(b["y"][:7], b["A"][:7], b["c"][:7], b["u"][:7], N=50, seed=3, chunk=3)
+    assert out1["x_hat"].shape == (7, g.T, 2) and out1["p_b"].shape == (7, g.T)
+    assert np.all((out1["p_b"] >= 0) & (out1["p_b"] <= 1))
+    np.testing.assert_array_equal(out1["x_hat"], out2["x_hat"])
+
+
+def test_identical_modes_reduce_to_one_kalman_filter(gauss_batch):
+    """With A_a = A_b and nu = inf every particle and history is the same KF."""
+    b = gauss_batch
+    J = 20
+    A = np.repeat(b["A"][:J, :1], 2, axis=1)
+    y, c = b["y"][:J], b["c"][:J]
+    m, P = np.zeros((J, 2)), np.broadcast_to(np.eye(2), (J, 2, 2)).copy()
+    kf = np.zeros((J, g.T, 2))
+    for k in range(g.T):
+        m, P = kf_predict(m, P, A[:, 0], g.Q)
+        m, P, _ = kf_update(m, P, y[:, k], c, g.R)
+        kf[:, k] = m
+    np.testing.assert_allclose(bank64(y, A, c)["x_hat"], kf, atol=1e-10)
+    np.testing.assert_allclose(rbpf(y, A, c, 0.0, N=30, seed=0)["x_hat"], kf, atol=1e-10)
+
+
+def test_rbpf_matches_exact_bank_when_gaussian(gauss_batch):
+    """Outline validation 1: at nu = inf the PF equals the 64-history bank up to MC error."""
+    b = gauss_batch
+    ex = bank64(b["y"], b["A"], b["c"])
+    pf = rbpf(b["y"], b["A"], b["c"], b["u"], N=1000, seed=1)
+    x = b["x"][:, 1:]
+    assert mse(pf["x_hat"], ex["x_hat"]) < 1e-3 * mse(ex["x_hat"], x)
+    assert np.abs(pf["p_b"] - ex["p_b"]).mean() < 0.02
+
+
+def test_rbpf_beats_gaussian_bank_at_nu3(t3_batch):
+    """Heavy tails: the Student-t PF must beat the exact-Gaussian bank."""
+    b = t3_batch
+    x = b["x"][:, 1:]
+    m_bank = mse(bank64(b["y"], b["A"], b["c"])["x_hat"], x)
+    m_pf = mse(rbpf(b["y"], b["A"], b["c"], b["u"], N=300, seed=2)["x_hat"], x)
+    assert m_pf < 0.98 * m_bank
+
+
+def test_rbpf_runs_on_mixed_tails():
+    b = g.generate(40, 11)                                     # training mix of u
+    out = rbpf(b["y"], b["A"], b["c"], b["u"], N=100, seed=0)
+    assert np.isfinite(out["x_hat"]).all() and np.isfinite(out["p_b"]).all()

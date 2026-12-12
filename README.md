@@ -137,10 +137,11 @@ Every function takes the variance `r` and computes $r_\nu$ inside.
 
 ```
 src/generator.py          the generator: generate, train_stream, make_tokens, a_path, inject, load, save
-tests/test_generator.py   the checks of Section 7:  python -m pytest tests -q
+src/kalman.py             kf_predict, kf_update (the one routine every filter is built on), switch_hazard
+src/filters.py            bank64 (exact at nu = inf) and rbpf (particle filter, optimal mode proposal)
+tests/                    test_generator.py (the checks of Section 7), test_filters.py:  python -m pytest tests -q
 scripts/make_test_sets.py writes data/test/ and data/val/ with the seeds above
 data/test/, data/val/     committed .npz files (made with numpy 2.4.3)
-src/kalman.py             (to do) kf_predict, kf_update: the one routine every filter is built on
 results/<method>/         (to do) prediction files in the format of Section 5
 ```
 
@@ -159,6 +160,10 @@ for tokens, batch in train_stream(batch_size=512, seed=10_000):  # seed >= 10,00
 d = load("data/test/main_nu3.npz")      # dict with the keys of Section 3
 A_path = a_path(d)                      # (J, T, 2, 2), for the clairvoyant KF and the bound
 tokens = make_tokens(d)                 # (J, T, 12)
+
+# Baselines: same output keys as Section 5
+from src.filters import bank64, rbpf
+out = rbpf(d["y"], d["A"], d["c"], d["u"], N=1000, seed=0)   # {"x_hat": (J, T, 2), "p_b": (J, T)}
 
 # Injection: one run per a in d["a_grid"]
 d = load("data/test/inject_nu3.npz")
