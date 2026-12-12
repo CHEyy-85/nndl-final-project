@@ -36,6 +36,28 @@ def kf_update(m, P, y, c, R):
     return m, P, loglik
 
 
+def vb_update(m_pred, P_pred, y, c, nu, r, iters=10):
+    """Variational Student-t measurement update (outline Algorithm 'Variational Student-t update').
+
+    Mean-field q(x) q(lambda): alternate a Kalman update with R = r_nu / E[lambda]
+    and E[lambda] = (nu + 1) / (nu + ((y - c^T m)^2 + c^T P c) / r_nu).
+    r is the noise VARIANCE; r_nu = r (nu - 2) / nu is computed here. nu broadcasts
+    over the leading axes and may be np.inf (then this is exactly kf_update, E[lambda] = 1).
+    Returns (m, P, E_lambda).
+    """
+    nu = np.asarray(nu, dtype=float)
+    finite = np.isfinite(nu)
+    nu_f = np.where(finite, nu, 3.0)                          # placeholder where nu = inf
+    r_nu = np.where(finite, r * (nu_f - 2.0) / nu_f, r)
+    E_lam = np.ones(np.broadcast_shapes(np.shape(y), nu.shape))
+    for _ in range(iters):
+        m, P, _ = kf_update(m_pred, P_pred, y, c, r_nu / E_lam)
+        delta = (y - np.einsum("...a,...a->...", c, m)) ** 2 + np.einsum(
+            "...a,...ab,...b->...", c, P, c)
+        E_lam = np.where(finite, (nu_f + 1.0) / (nu_f + delta / r_nu), 1.0)
+    return m, P, E_lam
+
+
 def switch_hazard(t):
     """h_t = P(switch at t | no switch before t) under the data prior (README Section 2).
 

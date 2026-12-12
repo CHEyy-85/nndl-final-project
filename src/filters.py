@@ -2,6 +2,8 @@
 
 bank64 : exact Bayes over the 64 mode histories, Gaussian noise of variance r.
          Exact at nu = inf; used to validate the particle filter.
+imm    : interacting multiple model, Markov switching with probability p; robust=True
+         swaps each mode's Kalman update for vb_update and its likelihood for Student-t.
 rbpf   : Rao-Blackwellized particle filter (mixture Kalman filter). Each particle
          samples lambda_t from its prior and the mode s_t from its optimal
          proposal p(s_t | s_{t-1}, has_switched, lambda_t, y_{1:t}); x is handled
@@ -12,9 +14,10 @@ c (J, 2), u = 1/nu (J,) (0 = Gaussian). Mode index 0 = a, 1 = b.
 """
 
 import numpy as np
+from scipy.special import gammaln
 
 from src.generator import Q, R, TAU_MIN, TAU_MAX
-from src.kalman import kf_predict, kf_update, switch_hazard
+from src.kalman import kf_predict, kf_update, switch_hazard, vb_update
 
 
 # ---------------------------------------------------------------------------
@@ -58,6 +61,76 @@ def bank64(y, A, c, q=Q, r=R):
         w /= w.sum(1, keepdims=True)
         x_hat[:, k] = np.einsum("jh,jha->ja", w, m)
         p_b[:, k] = w @ paths[:, k]
+    return {"x_hat": x_hat, "p_b": p_b}
+
+
+# ---------------------------------------------------------------------------
+# IMM and robust IMM
+# ---------------------------------------------------------------------------
+
+def _student_t_logpdf(e, scale2, nu):
+    """log t_nu(e; 0, scale^2), elementwise; nu may be np.inf (Gaussian)."""
+    finite = np.isfinite(nu)
+    nu_f = np.where(finite, nu, 3.0)
+    lt = (gammaln((nu_f + 1) / 2) - gammaln(nu_f / 2) - 0.5 * np.log(nu_f * np.pi * scale2)
+          - (nu_f + 1) / 2 * np.log1p(e**2 / (nu_f * scale2)))
+    lg = -0.5 * (np.log(2 * np.pi * scale2) + e**2 / scale2)
+    return np.where(finite, lt, lg)
+
+
+def imm(y, A, c, u=0.0, p=1 / 62, robust=False, iters=10, q=Q, r=R):
+    """Interacting multiple model filter (Blom and Bar-Shalom 1988), outline Section 'IMM'.
+
+    The mode is a Markov chain that flips with probability p at every step; after
+    each step the mixture is collapsed to one Gaussian per mode. Start mu = [1/2, 1/2].
+    robust=False : each mode runs a Kalman update with R = r (the noise variance).
+                   u is ignored. Method name imm_p{p}.
+    robust=True  : each mode runs vb_update with nu = 1/u, and its mode likelihood is
+                   the Student-t density with scale^2 = c^T P^- c + r_nu (an approximation:
+                   the exact predictive is not Student-t). Rows with u = 0 are the
+                   Gaussian IMM exactly. Method name rimm_p{p}.
+    Returns {"x_hat": (J, T, 2), "p_b": (J, T)}.
+    """
+    y, A, c = np.asarray(y, float), np.asarray(A, float), np.asarray(c, float)
+    J, T = y.shape
+    u = np.broadcast_to(np.asarray(u, float), (J,))
+    with np.errstate(divide="ignore"):
+        nu = np.where(u > 0, 1.0 / u, np.inf)[:, None]        # (J, 1): broadcasts over modes
+    r_nu = np.where(np.isfinite(nu), r * (1.0 - 2.0 * u[:, None]), r)
+    Pi = np.array([[1 - p, p], [p, 1 - p]])                   # Pi[i, j] = P(s_t = j | s_{t-1} = i)
+
+    mu = np.full((J, 2), 0.5)
+    m = np.zeros((J, 2, 2))                                   # (J, mode, 2)
+    P = np.broadcast_to(np.eye(2), (J, 2, 2, 2)).copy()       # (J, mode, 2, 2)
+    x_hat, p_b = np.zeros((J, T, 2)), np.zeros((J, T))
+    for k in range(T):
+        # Mix: starting point for each mode j from both filters i.
+        cbar = mu @ Pi                                        # (J, j)
+        w_ij = mu[:, :, None] * Pi[None] / cbar[:, None, :]   # (J, i, j) = mu_{i|j}
+        m0 = np.einsum("jik,jia->jka", w_ij, m)               # (J, mode j, 2)
+        d = m[:, :, None, :] - m0[:, None, :, :]              # (J, i, j, 2)
+        P0 = np.einsum("jik,jiab->jkab", w_ij, P) + np.einsum(
+            "jik,jika,jikb->jkab", w_ij, d, d)
+
+        # Filter: each mode predicts with its own A_j, then updates.
+        mp, Pp = kf_predict(m0, P0, A, q)                     # A is (J, mode, 2, 2)
+        yk, cm = y[:, k, None], c[:, None]
+        if robust:
+            e = yk - np.einsum("jma,ja->jm", mp, c)
+            scale2 = np.einsum("ja,jmab,jb->jm", c, Pp, c) + r_nu
+            logL = _student_t_logpdf(e, scale2, nu)
+            m, P, _ = vb_update(mp, Pp, yk, cm, nu, r, iters)
+        else:
+            m, P, logL = kf_update(mp, Pp, yk, cm, r)
+
+        # Reweight the mode probabilities.
+        lw = logL + np.log(cbar)
+        lw -= lw.max(1, keepdims=True)
+        mu = np.exp(lw)
+        mu /= mu.sum(1, keepdims=True)
+
+        x_hat[:, k] = np.einsum("jm,jma->ja", mu, m)
+        p_b[:, k] = mu[:, 1]
     return {"x_hat": x_hat, "p_b": p_b}
 
 

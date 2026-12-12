@@ -8,8 +8,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src import generator as g  # noqa: E402
-from src.filters import bank64, mode_histories, rbpf  # noqa: E402
-from src.kalman import kf_predict, kf_update, switch_hazard  # noqa: E402
+from src.filters import bank64, imm, mode_histories, rbpf  # noqa: E402
+from src.kalman import kf_predict, kf_update, switch_hazard, vb_update  # noqa: E402
 
 
 def mse(z, x):
@@ -54,6 +54,28 @@ def test_hazard_reproduces_prior():
     np.testing.assert_allclose(np.prod(1 - h), 0.5)
 
 
+def test_vb_update():
+    rng = np.random.default_rng(1)
+    L = rng.normal(size=(2, 2)); P = 0.1 * (L @ L.T) + 0.05 * np.eye(2)
+    m, c, r = rng.normal(size=2), np.array([0.6, 0.8]), 0.1
+    # nu = inf is exactly the Kalman update
+    for y in (c @ m + 0.1, c @ m + 5.0):
+        mk, Pk, _ = kf_update(m, P, y, c, r)
+        mv, Pv, El = vb_update(m, P, y, c, np.inf, r, 10)
+        np.testing.assert_allclose(mv, mk); np.testing.assert_allclose(Pv, Pk); assert El == 1.0
+    # small residual: E[lambda] > 1; large residual: E[lambda] < 1 and a smaller step than the KF
+    _, _, El_small = vb_update(m, P, c @ m + 0.01, c, 3.0, r, 20)
+    assert El_small > 1
+    y = c @ m + 3.0
+    mk, _, _ = kf_update(m, P, y, c, r)
+    mv, _, El = vb_update(m, P, y, c, 3.0, r, 20)
+    assert El < 0.2 and np.linalg.norm(mv - m) < 0.5 * np.linalg.norm(mk - m)
+    # converged: more iterations change nothing
+    m50, _, E50 = vb_update(m, P, y, c, 3.0, r, 50)
+    m51, _, E51 = vb_update(m, P, y, c, 3.0, r, 51)
+    np.testing.assert_allclose(m50, m51, atol=1e-8); np.testing.assert_allclose(E50, E51, atol=1e-8)
+
+
 # ---------------------------------------------------------------- bank64
 
 def test_histories_cover_generator_paths():
@@ -90,6 +112,8 @@ def test_identical_modes_reduce_to_one_kalman_filter(gauss_batch):
         kf[:, k] = m
     np.testing.assert_allclose(bank64(y, A, c)["x_hat"], kf, atol=1e-10)
     np.testing.assert_allclose(rbpf(y, A, c, 0.0, N=30, seed=0)["x_hat"], kf, atol=1e-10)
+    for robust in (False, True):
+        np.testing.assert_allclose(imm(y, A, c, 0.0, p=0.05, robust=robust)["x_hat"], kf, atol=1e-10)
 
 
 def test_rbpf_matches_exact_bank_when_gaussian(gauss_batch):
@@ -114,4 +138,54 @@ def test_rbpf_beats_gaussian_bank_at_nu3(t3_batch):
 def test_rbpf_runs_on_mixed_tails():
     b = g.generate(40, 11)                                     # training mix of u
     out = rbpf(b["y"], b["A"], b["c"], b["u"], N=100, seed=0)
+    assert np.isfinite(out["x_hat"]).all() and np.isfinite(out["p_b"]).all()
+
+
+# ---------------------------------------------------------------- imm
+
+def test_imm_p0_is_exact_two_filter_bank(gauss_batch):
+    """With p = 0 the mixing step does nothing: IMM = exact Bayes over 'stay in a', 'stay in b'."""
+    b = gauss_batch
+    y, A, c = b["y"], b["A"], b["c"]
+    J = len(y)
+    m, P = np.zeros((J, 2, 2)), np.broadcast_to(np.eye(2), (J, 2, 2, 2)).copy()
+    lp = np.full((J, 2), np.log(0.5)); ref = np.zeros((J, g.T, 2)); pb = np.zeros((J, g.T))
+    for k in range(g.T):
+        m, P = kf_predict(m, P, A, g.Q)
+        m, P, ll = kf_update(m, P, y[:, k, None], c[:, None], g.R)
+        lp += ll
+        w = np.exp(lp - lp.max(1, keepdims=True)); w /= w.sum(1, keepdims=True)
+        ref[:, k] = np.einsum("jm,jma->ja", w, m); pb[:, k] = w[:, 1]
+    out = imm(y, A, c, 0.0, p=0.0)
+    np.testing.assert_allclose(out["x_hat"], ref, atol=1e-10)
+    np.testing.assert_allclose(out["p_b"], pb, atol=1e-10)
+
+
+def test_robust_imm_is_imm_when_gaussian(gauss_batch):
+    b = gauss_batch
+    a = imm(b["y"], b["A"], b["c"], b["u"], p=0.01)
+    r = imm(b["y"], b["A"], b["c"], b["u"], p=0.01, robust=True)
+    np.testing.assert_allclose(r["x_hat"], a["x_hat"], atol=1e-12)
+    np.testing.assert_allclose(r["p_b"], a["p_b"], atol=1e-12)
+
+
+def test_imm_close_to_exact_bank_when_gaussian(gauss_batch):
+    b = gauss_batch
+    x = b["x"][:, 1:]
+    out = imm(b["y"], b["A"], b["c"], b["u"], p=0.01)
+    assert np.all((out["p_b"] >= 0) & (out["p_b"] <= 1))
+    assert mse(out["x_hat"], x) < 1.03 * mse(bank64(b["y"], b["A"], b["c"])["x_hat"], x)
+
+
+def test_robust_imm_beats_imm_at_nu3(t3_batch):
+    b = t3_batch
+    x = b["x"][:, 1:]
+    m_imm = mse(imm(b["y"], b["A"], b["c"], b["u"], p=0.01)["x_hat"], x)
+    m_rimm = mse(imm(b["y"], b["A"], b["c"], b["u"], p=0.01, robust=True)["x_hat"], x)
+    assert m_rimm < 0.98 * m_imm
+
+
+def test_robust_imm_runs_on_mixed_tails():
+    b = g.generate(40, 12)
+    out = imm(b["y"], b["A"], b["c"], b["u"], p=0.01, robust=True)
     assert np.isfinite(out["x_hat"]).all() and np.isfinite(out["p_b"]).all()

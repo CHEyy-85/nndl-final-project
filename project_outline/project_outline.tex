@@ -418,7 +418,7 @@ A large residual gives a small $\E[\lambda]$, a larger effective noise and a sma
 \[
 p(y_t \mid \text{mode } j) \approx t_\nu\!\left(y_t;\ \ c\T m_j^-,\ \ \text{scale}^2 = c\T P_j^- c + \rnu\right).
 \]
-Deliverable: \texttt{vb\_update(m\_pred, P\_pred, y, c, nu, r, iters)} returning $(m, P, \E[\lambda])$, where $r$ is the variance and $\rnu$ is computed inside. The filter track plugs it into IMM.
+Deliverable: \texttt{vb\_update(m\_pred, P\_pred, y, c, nu, r, iters)} returning $(m, P, \E[\lambda])$, where $r$ is the variance and $\rnu$ is computed inside. The filter track plugs it into IMM. Implemented in \texttt{src/kalman.py}; with $\nu = \infty$ it is exactly the Kalman update (tested).
 
 \paragraph{References for this track.} Van Trees~\cite{vantrees1968} and Tichavsk\'y et al.~\cite{tichavsky1998} for the bound; Dawid~\cite{dawid1973}, O'Hagan~\cite{ohagan1979} and O'Hagan and Pericchi~\cite{ohagan2012} for outlier rejection; S\"arkk\"a and Nummenmaa~\cite{sarkka2009}, Pich\'e et al.~\cite{piche2012}, Roth et al.~\cite{roth2013}, Agamennoni et al.~\cite{agamennoni2012} and Huang et al.~\cite{huang2017} for the variational filter.
 
@@ -479,6 +479,21 @@ Under Gaussian noise this is the exact Bayes filter: no approximation, no random
 &\text{Output:} && \xhat_t = \sum_j \mu_j\, m_j .
 \end{align*}
 Start with $\mu = [1/2, 1/2]$, which handles the random starting mode. IMM is approximate in two ways. It merges Gaussians every step, and its prior is wrong: it allows switches outside $t = 15$--$45$ and switching back. Setting $p$ is a tuning choice. Report the best value from $p \in \{0.001, 0.003, 0.01, 0.03, 0.1\}$; the natural value is $1/62 \approx 0.016$. Sweeping $p$ also gives the outlier-vs-switch trade-off curve for free: large $p$ reacts fast to switches but chases outliers.
+
+Implemented as \texttt{imm(y, A, c, u, p, robust)} in \texttt{src/filters.py}; \texttt{robust=True} is robust IMM (variational update and Student-$t$ mode likelihood per mode). Tests: with $p = 0$ IMM equals the exact two-filter bank; robust IMM equals IMM when $\nu = \infty$. First numbers on 500 test sequences per file (MSE; IMM's best $p$ was $0.01$ in every row):
+
+\begin{center}
+\small
+\begin{tabular}{lccc}
+\toprule
+& 64-history bank & IMM & Robust IMM \\
+\midrule
+$\nu = \infty$ & 0.2419 & 0.2436 & 0.2436 \\
+$\nu = 10$ & 0.2596 & 0.2611 & 0.2610 \\
+$\nu = 3$ & 0.2527 & 0.2557 & 0.2445 \\
+\bottomrule
+\end{tabular}
+\end{center}
 
 \subsection{Rao--Blackwellized particle filter (the Bayes optimum)}
 Only two things break linearity: the mode and the noise precision $\lambda_t$. Each particle samples those and runs an exact Kalman filter for $x$ (the mixture Kalman filter of Chen and Liu~\cite{chen2000}). A particle carries a mode $s$, a flag \texttt{has\_switched}, a mean $m$, a covariance $P$ and a weight $w$. It does not store its mode path: the flag is all the prior needs (at most one switch), and $m, P$ already summarise what the path did to $x$. Half the particles start in each mode, so both orders ($a \to b$ and $b \to a$) are covered.

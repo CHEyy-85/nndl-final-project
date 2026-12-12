@@ -121,7 +121,7 @@ Method names: `kf_clair`, `bank64`, `imm_p{p}` (for example `imm_p0.01`), `rimm_
 Every function takes the variance `r` and computes $r_\nu$ inside.
 
 - `pcrb(A_path, c, nu, q, r)`: `A_path` is `(T, 2, 2)` for one sequence, the true mode path. It returns `(T,)` with $\mathrm{tr}(J_t^{-1})$ at $t = 1..T$, aligned with `x_hat[:, k]`. It starts from $J_0 = I$, since $x_0 \sim \mathcal N(0, I)$.
-- `vb_update(m_pred, P_pred, y, c, nu, r, iters)` returns `(m, P, E_lambda)`. It is the robust measurement update used inside robust IMM.
+- `vb_update(m_pred, P_pred, y, c, nu, r, iters)` returns `(m, P, E_lambda)`. It is the robust measurement update used inside robust IMM. Implemented in `src/kalman.py`; `nu` broadcasts and may be `np.inf` (then it is exactly the Kalman update).
 - `influence_exact(e, S0, nu, r)`: the exact influence of an innovation `e` with predictive variance `S0`.
 
 ### 7. Checks the generator must pass
@@ -137,8 +137,8 @@ Every function takes the variance `r` and computes $r_\nu$ inside.
 
 ```
 src/generator.py          the generator: generate, train_stream, make_tokens, a_path, inject, load, save
-src/kalman.py             kf_predict, kf_update (the one routine every filter is built on), switch_hazard
-src/filters.py            bank64 (exact at nu = inf) and rbpf (particle filter, optimal mode proposal)
+src/kalman.py             kf_predict, kf_update (the one routine every filter is built on), vb_update, switch_hazard
+src/filters.py            bank64 (exact at nu = inf), imm (robust=True: VB update), rbpf (optimal mode proposal)
 tests/                    test_generator.py (the checks of Section 7), test_filters.py:  python -m pytest tests -q
 scripts/make_test_sets.py writes data/test/ and data/val/ with the seeds above
 data/test/, data/val/     committed .npz files (made with numpy 2.4.3)
@@ -162,7 +162,9 @@ A_path = a_path(d)                      # (J, T, 2, 2), for the clairvoyant KF a
 tokens = make_tokens(d)                 # (J, T, 12)
 
 # Baselines: same output keys as Section 5
-from src.filters import bank64, rbpf
+from src.filters import bank64, imm, rbpf
+out = imm(d["y"], d["A"], d["c"], d["u"], p=0.01)                # imm_p0.01
+out = imm(d["y"], d["A"], d["c"], d["u"], p=0.01, robust=True)   # rimm_p0.01
 out = rbpf(d["y"], d["A"], d["c"], d["u"], N=1000, seed=0)   # {"x_hat": (J, T, 2), "p_b": (J, T)}
 
 # Injection: one run per a in d["a_grid"]
