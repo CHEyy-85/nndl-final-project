@@ -4,6 +4,7 @@ Run: python -m unittest discover -s tests -p 'test_bayes_filters.py' -v
 """
 
 import json
+import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
@@ -295,6 +296,30 @@ class RunnerTests(unittest.TestCase):
         paths = benchmark_paths(Path("data"), "all")
         self.assertEqual(len(paths), 9)
         self.assertEqual(len(set(paths)), 9)
+
+
+@unittest.skipUnless(importlib.util.find_spec('finufft'), 'optional fast dependency')
+class FastTransitionTests(unittest.TestCase):
+    def test_fast_transition_matches_direct_gaussian_sum(self):
+        from src.bayes_filters import _grid, _transition_matrices
+        rng = np.random.default_rng(34)
+        config = GridConfig(23, 4, transition_backend='finufft')
+        nodes, dx = _grid(config)
+        mass = rng.random((len(nodes), 2))
+        mass /= mass.sum()
+        kernels = _transition_matrices(nodes, dx, A, 0.05, config)
+        for matrix, kernel in zip(A, kernels):
+            distance = nodes[:, None] - (nodes @ matrix.T)[None, :]
+            direct = dx**2 / (2*np.pi*0.05) * np.exp(-np.sum(distance**2, axis=-1)/(2*0.05))
+            assert_allclose(kernel @ mass, direct @ mass, atol=1e-12, rtol=1e-9)
+
+    def test_fast_full_filter_matches_sparse_quadrature(self):
+        for nu in [3., 5., 10., np.inf]:
+            kwargs = dict(y=Y, A=A, c=C, nu=nu, prior=SwitchPrior(.5, 2, 4))
+            direct = density_grid_filter(**kwargs, config=GridConfig(41, 5))
+            fast = density_grid_filter(**kwargs, config=GridConfig(41, 5, transition_backend='finufft'))
+            for name in ['x_hat', 'x_pred', 'P', 'p_b', 'p_switched', 'log_predictive']:
+                assert_allclose(getattr(fast, name), getattr(direct, name), atol=1e-9, rtol=1e-9)
 
 
 if __name__ == "__main__":

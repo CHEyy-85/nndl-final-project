@@ -169,6 +169,7 @@ class GridConfig:
     half_width: float = 5.0
     transition_tail: float = 1e-12
     max_kernel_mib: float = 1024.0
+    transition_backend: str = "sparse"
 
     def __post_init__(self):
         if isinstance(self.points, bool) or not isinstance(self.points, Integral) or self.points < 5:
@@ -179,6 +180,8 @@ class GridConfig:
             raise ValueError("transition_tail must lie in (0,1)")
         if not np.isfinite(self.max_kernel_mib) or self.max_kernel_mib <= 0:
             raise ValueError("max_kernel_mib must be finite and positive")
+        if self.transition_backend not in {"sparse", "finufft"}:
+            raise ValueError("transition_backend must be sparse or finufft")
 
 
 def _grid(config):
@@ -195,6 +198,8 @@ def _transition_matrices(nodes, dx, A, q, config):
     Gaussian transitions beyond the indicated radial tail are omitted. For
     an isotropic 2-D Gaussian that continuous radial tail is exactly exp(-R²/2q).
     """
+    if config.transition_backend == "finufft":
+        return [_FourierGaussianKernel(nodes, dx, matrix, q) for matrix in A]
     radius = math.sqrt(-2 * q * math.log(config.transition_tail))
     count = len(nodes)
     neighbors = min(count, (2 * math.ceil(radius / dx) + 3) ** 2)
@@ -211,6 +216,45 @@ def _transition_matrices(nodes, dx, A, q, config):
         distances.data = np.exp(-distances.data ** 2 / (2 * q)) * dx ** 2 / (2 * np.pi * q)
         kernels.append(distances.tocsr())
     return kernels
+
+
+class _FourierGaussianKernel:
+    """Fast evaluation of the same midpoint Gaussian transition sum.
+
+    Periodic images and Fourier truncation are set far below grid tolerances.
+    Two reusable NUFFT plans evaluate sources at A*x and targets at x; no
+    interpolation of the posterior density or moment matching is performed.
+    """
+
+    def __init__(self, nodes, dx, matrix, q):
+        import finufft
+
+        means = nodes @ matrix.T
+        tail = 1e-15
+        radius = math.sqrt(-2 * q * math.log(tail))
+        # Every nonzero periodic image is at least radius away in a coordinate.
+        period = np.max(np.abs(nodes)) + np.max(np.abs(means)) + radius
+        frequency = math.sqrt(-2 * math.log(tail) / q)
+        cutoff = math.ceil(period * frequency / (2 * math.pi))
+        modes = 2 * cutoff + 1
+        omega = 2 * math.pi / period * np.arange(-cutoff, cutoff + 1)
+        self.multiplier = (dx / period) ** 2 * np.exp(
+            -0.5 * q * (omega[:, None] ** 2 + omega[None, :] ** 2))
+        options = dict(n_trans=2, eps=1e-12, nthreads=1)
+        self.source = finufft.Plan(1, (modes, modes), isign=-1, **options)
+        self.target = finufft.Plan(2, (modes, modes), isign=1, **options)
+        scaled_source, scaled_target = means * (2 * np.pi / period), nodes * (2 * np.pi / period)
+        self.source.setpts(np.ascontiguousarray(scaled_source[:, 0]),
+                           np.ascontiguousarray(scaled_source[:, 1]))
+        self.target.setpts(np.ascontiguousarray(scaled_target[:, 0]),
+                           np.ascontiguousarray(scaled_target[:, 1]))
+
+    def __matmul__(self, mass):
+        coefficients = self.source.execute(np.ascontiguousarray(mass.T, dtype=np.complex128))
+        values = self.target.execute(coefficients * self.multiplier).real.T
+        if values.min() < -1e-11 * max(1.0, mass.sum()):
+            raise FloatingPointError("negative mass beyond NUFFT roundoff tolerance")
+        return np.maximum(values, 0.0)
 
 
 def density_grid_filter(y, A, c, nu, q=0.05, r=0.1, prior=None,
@@ -281,6 +325,7 @@ def density_grid_filter(y, A, c, nu, q=0.05, r=0.1, prior=None,
         "convergence_checked": False, "grid_points": config.points,
         "grid_half_width": config.half_width, "grid_spacing": dx,
         "transition_tail": config.transition_tail,
+        "transition_backend": config.transition_backend,
         "max_mass_defect": float(max_mass_error),
         "max_boundary_mass": float(max_boundary),
     }

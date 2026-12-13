@@ -182,7 +182,7 @@ injection, and validation file, plus separate known-start subsets.
 - Student-t noise: deterministic quadrature of the exact Bayesian density
   recursion, with grid-refinement and domain-expansion checks. Finite-grid
   predictions are numerical approximations, not certified optima.
-- No benchmark losses or optimal-risk scores are computed at this stage.
+- Evaluation is separate from inference: `scripts/score_benchmarks.py` computes state MSE and writes transformer-ready comparison tables.
 
 See [the formulations and commands](docs/bayesian_formulations.md) before running
 the benchmarks. Install numerical dependencies from `requirements-bayes.txt`.
@@ -191,3 +191,18 @@ the benchmarks. Install numerical dependencies from `requirements-bayes.txt`.
 python -m unittest discover -s tests -p 'test_bayes_filters.py' -v
 python scripts/predict_benchmarks.py --suite all --output-dir results/bayes_reference --dry-run
 ```
+
+Run the complete suite with resumable, checked numerical integration:
+
+```bash
+python -m pip install -r requirements-bayes-fast.txt
+python scripts/run_bayes_suite.py --workers 8 --output-dir results/bayes_reference
+python scripts/score_benchmarks.py --bayes-dir results/bayes_reference --output-dir reports
+# Later: add --transformer-dir results/tf_L4 to populate the comparison columns.
+```
+
+The generated table is `reports/benchmark_results.md`, with provenance and
+additional metrics in `reports/benchmark_results.json`. MSE sums the two state
+coordinates before averaging; per-coordinate transformer MSE must be multiplied
+by two for comparison. Raw predictions and resumable checkpoints stay under
+`results/`, excluded from Git.

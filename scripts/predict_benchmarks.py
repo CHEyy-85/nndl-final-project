@@ -178,6 +178,7 @@ def build_parser():
     parser.add_argument("--grid-half-width", type=float, default=5.0)
     parser.add_argument("--transition-tail", type=float, default=1e-12)
     parser.add_argument("--max-kernel-mib", type=float, default=1024)
+    parser.add_argument("--transition-backend", choices=["sparse", "finufft"], default="sparse")
     parser.add_argument("--atol", type=float, default=1e-3)
     parser.add_argument("--rtol", type=float, default=1e-3)
     parser.add_argument("--mass-tolerance", type=float, default=1e-5)
@@ -194,7 +195,7 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
     config = GridConfig(args.grid_points, args.grid_half_width,
-                        args.transition_tail, args.max_kernel_mib)
+                        args.transition_tail, args.max_kernel_mib, args.transition_backend)
     paths = [args.input] if args.input else benchmark_paths(args.data_root, args.suite)
     start_a = {"unknown": 0.5, "known-a": 1.0, "known-b": 0.0}[args.start]
     # Preflight the suite before creating any output files.

@@ -2,7 +2,7 @@
 
 These implementations estimate the current state from observations through the current time. The Gaussian history bank is mathematically exact up to floating-point arithmetic. The Student-t implementation evaluates an exact Bayesian density recursion by deterministic numerical quadrature; its finite-grid answers are approximations, not certified theoretical optima.
 
-The benchmark runner writes predictions and numerical diagnostics only. It does not calculate MSE, optimal-risk curves, losses, or scores. Those analyses are deferred until the formulations are approved.
+The formulations were approved for evaluation. The prediction runners write estimates and numerical diagnostics; the separate `scripts/score_benchmarks.py` evaluator reads true states afterward and produces empirical losses and a transformer comparison table.
 
 ## Benchmark and information contracts
 
@@ -272,3 +272,48 @@ The tests compare the Gaussian recursion to independent conditioning of a joint 
 - [Särkkä and Svensson, Bayesian Filtering and Smoothing](https://users.aalto.fi/~ssarkka/pub/bfs_book_2023_online.pdf): conditional Gaussian filtering and the Bayesian filtering recursion.
 - [Roth et al., Robust Bayesian Filtering and Smoothing Using Student's t Distribution](https://arxiv.org/abs/1703.02428): exact inference and approximations for Student-t state-space models.
 - [SciPy sparse distance matrices](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.cKDTree.sparse_distance_matrix.html) and [adaptive quadrature](https://docs.scipy.org/doc/scipy/reference/generated/scipy.integrate.quad.html): numerical backend interfaces.
+
+## Full evaluation and fast transition sums
+
+`run_bayes_suite.py` runs all nine files with independent worker processes and
+one checkpoint per sequence, retaining all seven amplitudes for each injection
+sequence. Failed convergence checks retry successively at (n,L) = (61,5),
+(81,6), (111,6), (151,8), (191,10). Every attempt still compares the requested
+resolution, 1.5-times resolution, and a 1.2-times expanded domain. No targets
+enter these choices. Exhausting the attempts raises an error rather than
+silently accepting an unchecked reference. Resume uses source and implementation
+hashes to reject incompatible checkpoints.
+
+The optional FINUFFT backend evaluates the same midpoint Gaussian transition
+sum using its Fourier representation. For period D and frequency omega_k =
+2 pi k / D, it computes
+
+$$
+(Km)_j \approx \frac{\delta^2}{D^2}\sum_k
+ e^{-q\|\omega_k\|^2/2} e^{i\omega_k^\top x_j}
+ \sum_i m_i e^{-i\omega_k^\top Ax_i}.
+$$
+
+D exceeds the maximum coordinate displacement between targets and transformed
+sources by sqrt(-2q log(1e-15)), suppressing periodic images. The frequency
+cutoff is sqrt(-2 log(1e-15)/q); NUFFT tolerance is 1e-12. Tiny negative values
+from transform roundoff are clipped to zero, while negative mass exceeding
+1e-11 raises. This is an acceleration of Gaussian sums, not interpolation of
+the posterior or a Gaussian approximation to it. Direct-kernel and complete
+filter tests compare both backends. The same grid and boundary checks remain
+mandatory. See the [FINUFFT Python interface](https://finufft.readthedocs.io/en/latest/python.html).
+
+```bash
+python -m pip install -r requirements-bayes-fast.txt
+python scripts/run_bayes_suite.py --workers 8 --output-dir results/bayes_reference
+python scripts/score_benchmarks.py --bayes-dir results/bayes_reference --output-dir reports
+# Later, add --transformer-dir results/tf_L4 to the scoring command.
+```
+
+Main and validation rows report mean squared Euclidean state error over every
+sequence and all 60 steps. Injection rows additionally report t=30..40 response
+MSE. Standard errors use independent sequence averages, not individual time
+steps. Gaussian filtering is analytically exact for its assumed model;
+Student-t losses belong to the checked numerical reference. Empirical losses
+are not identical to analytic Bayes risk and need not win on every finite test
+sample. Transformer rows use the identical targets, amplitudes and metric.

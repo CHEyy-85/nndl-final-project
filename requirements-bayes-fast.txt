@@ -1,0 +1,2 @@
+-r requirements-bayes.txt
+finufft==2.6.0
