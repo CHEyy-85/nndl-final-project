@@ -294,8 +294,12 @@ $$
  \sum_i m_i e^{-i\omega_k^\top Ax_i}.
 $$
 
-D exceeds the maximum coordinate displacement between targets and transformed
-sources by sqrt(-2q log(1e-15)), suppressing periodic images. The frequency
+D is an integer multiple of the target grid spacing and exceeds the maximum
+coordinate displacement between targets and transformed sources by
+sqrt(-2q log(1e-15)), suppressing periodic images. Two real incoming densities
+are packed into one complex source transform. Fourier coefficients are folded
+onto the regular target grid, including its midpoint phase, and evaluated with
+a standard inverse FFT. The frequency
 cutoff is sqrt(-2 log(1e-15)/q); NUFFT tolerance is 1e-12. Tiny negative values
 from transform roundoff are clipped to zero, while negative mass exceeding
 1e-11 raises. This is an acceleration of Gaussian sums, not interpolation of

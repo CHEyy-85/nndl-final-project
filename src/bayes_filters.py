@@ -219,39 +219,49 @@ def _transition_matrices(nodes, dx, A, q, config):
 
 
 class _FourierGaussianKernel:
-    """Fast evaluation of the same midpoint Gaussian transition sum.
+    """Evaluate the midpoint Gaussian sum using one NUFFT and a regular FFT.
 
-    Periodic images and Fourier truncation are set far below grid tolerances.
-    Two reusable NUFFT plans evaluate sources at A*x and targets at x; no
-    interpolation of the posterior density or moment matching is performed.
+    The two real incoming densities are packed into one complex transform.
+    Fourier coefficients are folded onto the target grid exactly, including
+    their midpoint phase; this does not interpolate or collapse densities.
     """
 
     def __init__(self, nodes, dx, matrix, q):
         import finufft
+        from scipy.fft import next_fast_len
 
         means = nodes @ matrix.T
-        tail = 1e-15
-        radius = math.sqrt(-2 * q * math.log(tail))
-        # Every nonzero periodic image is at least radius away in a coordinate.
-        period = np.max(np.abs(nodes)) + np.max(np.abs(means)) + radius
-        frequency = math.sqrt(-2 * math.log(tail) / q)
-        cutoff = math.ceil(period * frequency / (2 * math.pi))
-        modes = 2 * cutoff + 1
-        omega = 2 * math.pi / period * np.arange(-cutoff, cutoff + 1)
+        radius = math.sqrt(-2 * q * math.log(1e-15))
+        self.points = int(round(math.sqrt(len(nodes))))
+        # The period aligns with the target spacing and separates all images
+        # from the target/source displacement box by at least radius.
+        self.fft_points = next_fast_len(math.ceil(
+            (np.max(np.abs(nodes)) + np.max(np.abs(means)) + radius) / dx))
+        period = self.fft_points * dx
+        cutoff = math.ceil(period * math.sqrt(-2 * math.log(1e-15) / q) / (2 * math.pi))
+        indices = np.arange(-cutoff, cutoff + 1)
+        omega = 2 * math.pi / period * indices
         self.multiplier = (dx / period) ** 2 * np.exp(
-            -0.5 * q * (omega[:, None] ** 2 + omega[None, :] ** 2))
-        options = dict(n_trans=2, eps=1e-12, nthreads=1)
-        self.source = finufft.Plan(1, (modes, modes), isign=-1, **options)
-        self.target = finufft.Plan(2, (modes, modes), isign=1, **options)
-        scaled_source, scaled_target = means * (2 * np.pi / period), nodes * (2 * np.pi / period)
-        self.source.setpts(np.ascontiguousarray(scaled_source[:, 0]),
-                           np.ascontiguousarray(scaled_source[:, 1]))
-        self.target.setpts(np.ascontiguousarray(scaled_target[:, 0]),
-                           np.ascontiguousarray(scaled_target[:, 1]))
+            -0.5 * q * (omega[:, None] ** 2 + omega[None, :] ** 2)
+            + 1j * nodes[0, 0] * (omega[:, None] + omega[None, :]))
+        self.fold_indices = (indices[:, None] % self.fft_points * self.fft_points
+                             + indices[None, :] % self.fft_points).ravel()
+        self.source = finufft.Plan(1, (len(indices), len(indices)), isign=-1,
+                                  eps=1e-12, nthreads=1)
+        scaled = means * (2 * np.pi / period)
+        self.source.setpts(np.ascontiguousarray(scaled[:, 0]),
+                           np.ascontiguousarray(scaled[:, 1]))
 
     def __matmul__(self, mass):
-        coefficients = self.source.execute(np.ascontiguousarray(mass.T, dtype=np.complex128))
-        values = self.target.execute(coefficients * self.multiplier).real.T
+        from scipy.fft import ifft2
+
+        coefficients = self.source.execute(mass[:, 0] + 1j * mass[:, 1]) * self.multiplier
+        size = self.fft_points ** 2
+        real = np.bincount(self.fold_indices, weights=coefficients.real.ravel(), minlength=size)
+        imag = np.bincount(self.fold_indices, weights=coefficients.imag.ravel(), minlength=size)
+        transformed = ifft2((real + 1j * imag).reshape(self.fft_points, self.fft_points)) * size
+        selected = transformed[:self.points, :self.points]
+        values = np.column_stack([selected.real.ravel(), selected.imag.ravel()])
         if values.min() < -1e-11 * max(1.0, mass.sum()):
             raise FloatingPointError("negative mass beyond NUFFT roundoff tolerance")
         return np.maximum(values, 0.0)
