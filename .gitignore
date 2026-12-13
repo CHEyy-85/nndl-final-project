@@ -2,5 +2,16 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 tmp/
-results/
+results/*
+!results/bayes_reference/
+results/bayes_reference/*
+!results/bayes_reference/main_nuinf.npz
+!results/bayes_reference/main_nu3.npz
+!results/bayes_reference/main_nu5.npz
+!results/bayes_reference/main_nu10.npz
+!results/bayes_reference/inject_nuinf.npz
+!results/bayes_reference/inject_nu3.npz
+!results/bayes_reference/inject_nu5.npz
+!results/bayes_reference/inject_nu10.npz
+!results/bayes_reference/val.npz
 .venv/

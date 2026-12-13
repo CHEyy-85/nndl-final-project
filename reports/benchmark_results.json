@@ -385,6 +385,412 @@
         "implementation_sha256": "2b2e3f0f998b80231964ee1ec058d10cd2d99128a88b07001638ac1fd2a66b1b"
       },
       "transformer": null
+    },
+    {
+      "dataset": "main_nu5.npz",
+      "bayesian": {
+        "rows": [
+          {
+            "dataset": "main_nu5.npz",
+            "amplitude": null,
+            "sequences": 2000,
+            "steps": 60,
+            "mse": 0.24258327067137628,
+            "mse_se": 0.003023793360311876,
+            "rmse": 0.49252743138974125,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.86525
+          }
+        ],
+        "source_sha256": "f754d91f7157373d800c0078474e733ea15bbd944132a2c72c226992cb30484c",
+        "prediction_sha256": "fb8be21c5fb9352598af0e369aee852c84870e17e55d079cf3256031ad452240",
+        "source_hash_verified": true,
+        "seconds": 353.28294645796996,
+        "implementation_sha256": "2b2e3f0f998b80231964ee1ec058d10cd2d99128a88b07001638ac1fd2a66b1b"
+      },
+      "transformer": null
+    },
+    {
+      "dataset": "inject_nu5.npz",
+      "bayesian": {
+        "rows": [
+          {
+            "dataset": "inject_nu5.npz",
+            "amplitude": 0.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.2562430620498886,
+            "mse_se": 0.00965342912988846,
+            "rmse": 0.5062045654178641,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.9130666666666667,
+            "injection_time": 30,
+            "injection_step_mse": 0.20651710116011276,
+            "injection_step_mse_se": 0.01420792101682654,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.2304207612130622,
+            "response_mse_se": 0.013956315834537476,
+            "delta_mse_vs_zero": 0.0,
+            "delta_mse_vs_zero_se": 0.0
+          },
+          {
+            "dataset": "inject_nu5.npz",
+            "amplitude": 1.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.257191960955023,
+            "mse_se": 0.009659024455537726,
+            "rmse": 0.5071409675376493,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.9110333333333334,
+            "injection_time": 30,
+            "injection_step_mse": 0.24514848831870145,
+            "injection_step_mse_se": 0.015412946478154806,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.23569354427199576,
+            "response_mse_se": 0.014054914086326625,
+            "delta_mse_vs_zero": 0.0009488989051342904,
+            "delta_mse_vs_zero_se": 0.00015188675410692136
+          },
+          {
+            "dataset": "inject_nu5.npz",
+            "amplitude": 2.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.25983036779206525,
+            "mse_se": 0.009663526899444958,
+            "rmse": 0.5097355861542975,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.9090333333333334,
+            "injection_time": 30,
+            "injection_step_mse": 0.34188761134880824,
+            "injection_step_mse_se": 0.01750955206440514,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.2499474151039554,
+            "response_mse_se": 0.01415884717191783,
+            "delta_mse_vs_zero": 0.003587305742176616,
+            "delta_mse_vs_zero_se": 0.00028907535776098953
+          },
+          {
+            "dataset": "inject_nu5.npz",
+            "amplitude": 3.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.263152839311398,
+            "mse_se": 0.009669354343305177,
+            "rmse": 0.5129842485996992,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.9064666666666666,
+            "injection_time": 30,
+            "injection_step_mse": 0.4677571967077981,
+            "injection_step_mse_se": 0.020503634834304715,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.26780961343514786,
+            "response_mse_se": 0.01428279612718093,
+            "delta_mse_vs_zero": 0.006909777261509387,
+            "delta_mse_vs_zero_se": 0.0004158791565294052
+          },
+          {
+            "dataset": "inject_nu5.npz",
+            "amplitude": 5.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.2672262737058496,
+            "mse_se": 0.00970591862577866,
+            "rmse": 0.516939332713085,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.9044666666666666,
+            "injection_time": 30,
+            "injection_step_mse": 0.6533079565698997,
+            "injection_step_mse_se": 0.03010746490170143,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.2897394260298364,
+            "response_mse_se": 0.014669575011462932,
+            "delta_mse_vs_zero": 0.010983211655961,
+            "delta_mse_vs_zero_se": 0.0006569522335381436
+          },
+          {
+            "dataset": "inject_nu5.npz",
+            "amplitude": 10.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.26231456988378166,
+            "mse_se": 0.009720866307508952,
+            "rmse": 0.5121665450649638,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.9098333333333334,
+            "injection_time": 30,
+            "injection_step_mse": 0.48007990075375756,
+            "injection_step_mse_se": 0.0390764125361246,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.2634174099057827,
+            "response_mse_se": 0.014532142846276401,
+            "delta_mse_vs_zero": 0.006071507833893051,
+            "delta_mse_vs_zero_se": 0.0006775773459029617
+          },
+          {
+            "dataset": "inject_nu5.npz",
+            "amplitude": 20.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.2587917321780937,
+            "mse_se": 0.00967063907346252,
+            "rmse": 0.5087157675736951,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.9118333333333334,
+            "injection_time": 30,
+            "injection_step_mse": 0.3054573216145982,
+            "injection_step_mse_se": 0.01711905133390433,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.2442701595536787,
+            "response_mse_se": 0.014034158546911379,
+            "delta_mse_vs_zero": 0.0025486701282050406,
+            "delta_mse_vs_zero_se": 0.0002795922777657694
+          }
+        ],
+        "source_sha256": "a38eb1102f73469d9a5d1651ea6401b3803adcb3871071ef1c97bf07cbd63a1a",
+        "prediction_sha256": "fe966fdad1ea15735620f18417b6c9f714dd8111405df5f55638d494702318d1",
+        "source_hash_verified": true,
+        "seconds": 599.8848537079757,
+        "implementation_sha256": "2b2e3f0f998b80231964ee1ec058d10cd2d99128a88b07001638ac1fd2a66b1b"
+      },
+      "transformer": null
+    },
+    {
+      "dataset": "main_nu10.npz",
+      "bayesian": {
+        "rows": [
+          {
+            "dataset": "main_nu10.npz",
+            "amplitude": null,
+            "sequences": 2000,
+            "steps": 60,
+            "mse": 0.24939053918233928,
+            "mse_se": 0.0035581191217308955,
+            "rmse": 0.4993901672864007,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.8606666666666667
+          }
+        ],
+        "source_sha256": "018a9ca35787a90fb03c7dd45c2891edf601558727c162af3b0f506e0d1900ce",
+        "prediction_sha256": "396166bb77729f7baddfedd6ab5f1a072e2d99ad266f2aad9cd98372810c92d8",
+        "source_hash_verified": true,
+        "seconds": 348.48129400005564,
+        "implementation_sha256": "2b2e3f0f998b80231964ee1ec058d10cd2d99128a88b07001638ac1fd2a66b1b"
+      },
+      "transformer": null
+    },
+    {
+      "dataset": "inject_nu10.npz",
+      "bayesian": {
+        "rows": [
+          {
+            "dataset": "inject_nu10.npz",
+            "amplitude": 0.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.24383021936255084,
+            "mse_se": 0.006551912943483745,
+            "rmse": 0.4937916760766131,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.9043666666666667,
+            "injection_time": 30,
+            "injection_step_mse": 0.22406524554736754,
+            "injection_step_mse_se": 0.013906717058587884,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.2222838832715642,
+            "response_mse_se": 0.0087622653439804,
+            "delta_mse_vs_zero": 0.0,
+            "delta_mse_vs_zero_se": 0.0
+          },
+          {
+            "dataset": "inject_nu10.npz",
+            "amplitude": 1.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.24478136650415008,
+            "mse_se": 0.006552891090438458,
+            "rmse": 0.49475384435509956,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.9043666666666667,
+            "injection_time": 30,
+            "injection_step_mse": 0.2582940998352219,
+            "injection_step_mse_se": 0.014658100774246919,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.22719231945903107,
+            "response_mse_se": 0.008651619372654873,
+            "delta_mse_vs_zero": 0.000951147141599235,
+            "delta_mse_vs_zero_se": 0.00017955035534072405
+          },
+          {
+            "dataset": "inject_nu10.npz",
+            "amplitude": 2.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.24752312859126205,
+            "mse_se": 0.006559003629869938,
+            "rmse": 0.4975169631191102,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.9014666666666666,
+            "injection_time": 30,
+            "injection_step_mse": 0.35487630121286495,
+            "injection_step_mse_se": 0.017150281166048876,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.24169414219061308,
+            "response_mse_se": 0.0086748147806016,
+            "delta_mse_vs_zero": 0.003692909228711223,
+            "delta_mse_vs_zero_se": 0.00035673162596582046
+          },
+          {
+            "dataset": "inject_nu10.npz",
+            "amplitude": 3.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.25144045443898455,
+            "mse_se": 0.00657056805183994,
+            "rmse": 0.5014383854861777,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.8972333333333333,
+            "injection_time": 30,
+            "injection_step_mse": 0.49819805197435196,
+            "injection_step_mse_se": 0.020761491142275778,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.26259911046739826,
+            "response_mse_se": 0.008836855352208565,
+            "delta_mse_vs_zero": 0.007610235076433718,
+            "delta_mse_vs_zero_se": 0.0005123598663156449
+          },
+          {
+            "dataset": "inject_nu10.npz",
+            "amplitude": 5.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.25900181920934706,
+            "mse_se": 0.0066304735115806585,
+            "rmse": 0.5089222133188401,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.8919666666666667,
+            "injection_time": 30,
+            "injection_step_mse": 0.8152287418474623,
+            "injection_step_mse_se": 0.03314627830535847,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.303417413892475,
+            "response_mse_se": 0.009562392019546277,
+            "delta_mse_vs_zero": 0.015171599846796177,
+            "delta_mse_vs_zero_se": 0.0007756824912049401
+          },
+          {
+            "dataset": "inject_nu10.npz",
+            "amplitude": 10.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.2557608527995949,
+            "mse_se": 0.006710476392126596,
+            "rmse": 0.5057280423306532,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.8989333333333334,
+            "injection_time": 30,
+            "injection_step_mse": 0.7580074155946147,
+            "injection_step_mse_se": 0.048103321383078594,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.2866649610753367,
+            "response_mse_se": 0.010305849643589516,
+            "delta_mse_vs_zero": 0.01193063343704403,
+            "delta_mse_vs_zero_se": 0.0008908630406638966
+          },
+          {
+            "dataset": "inject_nu10.npz",
+            "amplitude": 20.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.24734457944229205,
+            "mse_se": 0.006560834923498317,
+            "rmse": 0.49733749048537657,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.9032333333333333,
+            "injection_time": 30,
+            "injection_step_mse": 0.3634682468436315,
+            "injection_step_mse_se": 0.019920570346862974,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.2413122161019867,
+            "response_mse_se": 0.009063306926714441,
+            "delta_mse_vs_zero": 0.003514360079741202,
+            "delta_mse_vs_zero_se": 0.00038151799877497993
+          }
+        ],
+        "source_sha256": "2283e3735ec442c82bc134579ecb1434a78c108c6868fdca94ea42609bdbcc75",
+        "prediction_sha256": "413cbf7c8276f1ecdaffecb73dcc968882f3f8a986f4f15b968ce7d17cc8f2cb",
+        "source_hash_verified": true,
+        "seconds": 602.7085499169771,
+        "implementation_sha256": "2b2e3f0f998b80231964ee1ec058d10cd2d99128a88b07001638ac1fd2a66b1b"
+      },
+      "transformer": null
+    },
+    {
+      "dataset": "val.npz",
+      "bayesian": {
+        "rows": [
+          {
+            "dataset": "val.npz",
+            "amplitude": null,
+            "sequences": 2000,
+            "steps": 60,
+            "mse": 0.2500915993258828,
+            "mse_se": 0.0038103621380923282,
+            "rmse": 0.5000915909369831,
+            "status": "Gaussian + checked quadrature",
+            "mode_accuracy": 0.8623
+          }
+        ],
+        "source_sha256": "6d8409e268fc2be1b3e27a4ea8cc204565043db5a0a7622dddeaa799877f05aa",
+        "prediction_sha256": "a09aeaf21f50fd24882e514ed175cfc5b1cf3aa05c9a4bd091e2f8d91d6b522c",
+        "source_hash_verified": true,
+        "seconds": 267.33628124999814,
+        "implementation_sha256": "2b2e3f0f998b80231964ee1ec058d10cd2d99128a88b07001638ac1fd2a66b1b"
+      },
+      "transformer": null
     }
   ]
 }

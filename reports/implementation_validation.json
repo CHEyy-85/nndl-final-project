@@ -20,5 +20,11 @@
     "finufft": "2.6.0",
     "workers": 8,
     "machine": "x86_64"
-  }
+  },
+  "total_tests_passed": 22,
+  "test_command": "python -m unittest discover -s tests -p 'test_b*.py' -q",
+  "full_audit_command": "python scripts/audit_benchmarks.py",
+  "full_audit_passed": true,
+  "datasets_completed": 9,
+  "trajectory_conditions_checked": 24000
 }

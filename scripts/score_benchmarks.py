@@ -156,7 +156,7 @@ def write_report(reports, destination):
                   'Transformer files follow the README prediction contract and must contain all rows '
                   'in original order. Optional source SHA-256 metadata is checked when present. '
                   'The evaluator rejects partial Bayesian runs, mismatched provenance and failed '
-                  'numerical checks. The JSON companion records hashes, numerical status, runtime, '
+                  'numerical checks. The [JSON companion](benchmark_results.json) records hashes, numerical status, runtime, '
                   'mode accuracy, injection-step error, and paired excess MSE versus zero injection.', ''])
     (destination / 'benchmark_results.md').write_text('\n'.join(lines))
 
