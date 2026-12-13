@@ -218,6 +218,173 @@
         "implementation_sha256": "2b2e3f0f998b80231964ee1ec058d10cd2d99128a88b07001638ac1fd2a66b1b"
       },
       "transformer": null
+    },
+    {
+      "dataset": "inject_nu3.npz",
+      "bayesian": {
+        "rows": [
+          {
+            "dataset": "inject_nu3.npz",
+            "amplitude": 0.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.22174249890037126,
+            "mse_se": 0.006406329542997168,
+            "rmse": 0.47089542246699667,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.9206333333333333,
+            "injection_time": 30,
+            "injection_step_mse": 0.2082623829299794,
+            "injection_step_mse_se": 0.012944394331361313,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.20315143915848877,
+            "response_mse_se": 0.008793573311830213,
+            "delta_mse_vs_zero": 0.0,
+            "delta_mse_vs_zero_se": 0.0
+          },
+          {
+            "dataset": "inject_nu3.npz",
+            "amplitude": 1.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.223116434707345,
+            "mse_se": 0.006409856060515942,
+            "rmse": 0.4723520241380839,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.9193,
+            "injection_time": 30,
+            "injection_step_mse": 0.2544863365471259,
+            "injection_step_mse_se": 0.014446909002929087,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.21034304680475838,
+            "response_mse_se": 0.008805531582559525,
+            "delta_mse_vs_zero": 0.0013739358069737393,
+            "delta_mse_vs_zero_se": 0.00018681989457796136
+          },
+          {
+            "dataset": "inject_nu3.npz",
+            "amplitude": 2.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.22626818817615926,
+            "mse_se": 0.006419648025359127,
+            "rmse": 0.47567655836309536,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.915,
+            "injection_time": 30,
+            "injection_step_mse": 0.3629454489236055,
+            "injection_step_mse_se": 0.017812444867090826,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.22702850212446754,
+            "response_mse_se": 0.008931539857878175,
+            "delta_mse_vs_zero": 0.0045256892757880385,
+            "delta_mse_vs_zero_se": 0.00036620575981875596
+          },
+          {
+            "dataset": "inject_nu3.npz",
+            "amplitude": 3.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.2293886292451705,
+            "mse_se": 0.006434653834211073,
+            "rmse": 0.47894533012147694,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.9113,
+            "injection_time": 30,
+            "injection_step_mse": 0.48430759928748685,
+            "injection_step_mse_se": 0.022226492467412554,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.2437564921989243,
+            "response_mse_se": 0.009129878023526555,
+            "delta_mse_vs_zero": 0.007646130344799257,
+            "delta_mse_vs_zero_se": 0.000510400959472579
+          },
+          {
+            "dataset": "inject_nu3.npz",
+            "amplitude": 5.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.23055486041858753,
+            "mse_se": 0.006463646550305014,
+            "rmse": 0.48016128583902673,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.9120333333333334,
+            "injection_time": 30,
+            "injection_step_mse": 0.5764907104677974,
+            "injection_step_mse_se": 0.03144959001681746,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.25033299038875306,
+            "response_mse_se": 0.00938945614128582,
+            "delta_mse_vs_zero": 0.008812361518216287,
+            "delta_mse_vs_zero_se": 0.0006329928456966198
+          },
+          {
+            "dataset": "inject_nu3.npz",
+            "amplitude": 10.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.22541224544371513,
+            "mse_se": 0.006432262929525595,
+            "rmse": 0.47477599501629725,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.9170666666666667,
+            "injection_time": 30,
+            "injection_step_mse": 0.3678472227006512,
+            "injection_step_mse_se": 0.028919835441888378,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.22293915499122996,
+            "response_mse_se": 0.009151063816726,
+            "delta_mse_vs_zero": 0.003669746543343868,
+            "delta_mse_vs_zero_se": 0.0004731515466221722
+          },
+          {
+            "dataset": "inject_nu3.npz",
+            "amplitude": 20.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.22389105365942583,
+            "mse_se": 0.006392587852957689,
+            "rmse": 0.4731712730707833,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.9183666666666667,
+            "injection_time": 30,
+            "injection_step_mse": 0.29254419866425535,
+            "injection_step_mse_se": 0.015733359085527577,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.21477080335369209,
+            "response_mse_se": 0.00884956899605508,
+            "delta_mse_vs_zero": 0.0021485547590545644,
+            "delta_mse_vs_zero_se": 0.0002645344815916974
+          }
+        ],
+        "source_sha256": "40cd303bd93994523ade85a9e963eb858ff3903905f97e37cb6a6ae5bbbf61e4",
+        "prediction_sha256": "a424bfc79e3530b5148756451c47857279b4d77c250a819884bb5fe8dac22eab",
+        "source_hash_verified": true,
+        "seconds": 800.503864832921,
+        "implementation_sha256": "2b2e3f0f998b80231964ee1ec058d10cd2d99128a88b07001638ac1fd2a66b1b"
+      },
+      "transformer": null
     }
   ]
 }

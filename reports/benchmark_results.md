@@ -1,6 +1,6 @@
 # Bayesian and transformer benchmark comparison
 
-Completed datasets in this report: **3/9**. Only full datasets are included.
+Completed datasets in this report: **4/9**. Only full datasets are included.
 
 MSE is the squared Euclidean state error, summed across the two coordinates, then averaged over all sequences and all 60 steps. It is twice the per-coordinate MSE. The ± value is one standard error across independent sequence means; time steps within a sequence are not treated as independent.
 
@@ -28,6 +28,13 @@ Each amplitude adds a × sqrt(r) at t = 30. The full-horizon MSE is followed by 
 | inject_nuinf.npz | 5 | 500 | 0.267301 ± 0.006645 | — | 0.358482 | — |
 | inject_nuinf.npz | 10 | 500 | 0.365786 ± 0.007649 | — | 0.879877 | — |
 | inject_nuinf.npz | 20 | 500 | 0.832752 ± 0.012860 | — | 3.322946 | — |
+| inject_nu3.npz | 0 | 500 | 0.221742 ± 0.006406 | — | 0.203151 | — |
+| inject_nu3.npz | 1 | 500 | 0.223116 ± 0.006410 | — | 0.210343 | — |
+| inject_nu3.npz | 2 | 500 | 0.226268 ± 0.006420 | — | 0.227029 | — |
+| inject_nu3.npz | 3 | 500 | 0.229389 ± 0.006435 | — | 0.243756 | — |
+| inject_nu3.npz | 5 | 500 | 0.230555 ± 0.006464 | — | 0.250333 | — |
+| inject_nu3.npz | 10 | 500 | 0.225412 ± 0.006432 | — | 0.222939 | — |
+| inject_nu3.npz | 20 | 500 | 0.223891 ± 0.006393 | — | 0.214771 | — |
 
 ## Reproduce or add transformer results
 

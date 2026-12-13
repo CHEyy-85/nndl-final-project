@@ -12,5 +12,13 @@
     "p_switched": 7.390754674929667e-13
   },
   "direct_gaussian_sum_tests": "passed",
-  "student_reference": "finite-grid approximation with per-trajectory convergence checks"
+  "student_reference": "finite-grid approximation with per-trajectory convergence checks",
+  "environment": {
+    "python": "3.11.2",
+    "numpy": "1.26.4",
+    "scipy": "1.16.2",
+    "finufft": "2.6.0",
+    "workers": 8,
+    "machine": "x86_64"
+  }
 }
