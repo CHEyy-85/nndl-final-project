@@ -171,3 +171,23 @@ In `generate(J, rng, nu=None, switch="prior")`:
 - `switch="none"` forces `tau = -1`, which is used for the injection sets.
 
 A batch of 512 takes about 4 ms on a laptop CPU, so the generator will not slow training down.
+
+## Bayesian reference implementation
+
+The local theory implementation is in `src/bayes_filters.py`, with a prediction-only
+runner in `scripts/predict_benchmarks.py`. It supports every committed main,
+injection, and validation file, plus separate known-start subsets.
+
+- Gaussian noise: exact finite Kalman-filter history bank.
+- Student-t noise: deterministic quadrature of the exact Bayesian density
+  recursion, with grid-refinement and domain-expansion checks. Finite-grid
+  predictions are numerical approximations, not certified optima.
+- No benchmark losses or optimal-risk scores are computed at this stage.
+
+See [the formulations and commands](docs/bayesian_formulations.md) before running
+the benchmarks. Install numerical dependencies from `requirements-bayes.txt`.
+
+```bash
+python -m unittest discover -s tests -p 'test_bayes_filters.py' -v
+python scripts/predict_benchmarks.py --suite all --output-dir results/bayes_reference --dry-run
+```
