@@ -110,6 +110,7 @@ def write_report(reports, destination):
                    benchmarks=reports)
     (destination / 'benchmark_results.json').write_text(json.dumps(payload, indent=2, allow_nan=False) + '\n')
     lines = ['# Bayesian and transformer benchmark comparison', '',
+             f'Completed datasets in this report: **{len(reports)}/9**. Only full datasets are included.', '',
              'MSE is the squared Euclidean state error, summed across the two coordinates, '
              'then averaged over all sequences and all 60 steps. It is twice the per-coordinate MSE. '
              'The ± value is one standard error across independent sequence means; time steps '

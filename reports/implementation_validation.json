@@ -1,0 +1,16 @@
+{
+  "implementation_commit": "c3df535",
+  "filter_tests_passed": 18,
+  "scoring_tests_passed": 4,
+  "comparison_trajectories": 100,
+  "comparison_dataset": "main_nu3.npz",
+  "compared_backends": "two-plan NUFFT vs packed NUFFT plus phased regular-grid FFT",
+  "max_abs_differences": {
+    "x_hat": 1.0138723194330623e-11,
+    "P": 5.403670566561658e-11,
+    "p_b": 8.338885137959551e-13,
+    "p_switched": 7.390754674929667e-13
+  },
+  "direct_gaussian_sum_tests": "passed",
+  "student_reference": "finite-grid approximation with per-trajectory convergence checks"
+}

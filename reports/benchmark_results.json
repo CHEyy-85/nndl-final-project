@@ -1,0 +1,223 @@
+{
+  "metric": "mean over sequences and time of sum of squared state-coordinate errors",
+  "uncertainty": "standard error across independent sequence-average errors",
+  "starting_mode": "unknown; prior P(a)=P(b)=0.5",
+  "switch_prior": "P(switch)=0.5, uniform time in 15..45; retained for injections",
+  "benchmarks": [
+    {
+      "dataset": "main_nuinf.npz",
+      "bayesian": {
+        "rows": [
+          {
+            "dataset": "main_nuinf.npz",
+            "amplitude": null,
+            "sequences": 2000,
+            "steps": 60,
+            "mse": 0.24566125231450966,
+            "mse_se": 0.0029650952625705136,
+            "rmse": 0.4956422624378491,
+            "status": "Exact Gaussian",
+            "mode_accuracy": 0.863925
+          }
+        ],
+        "source_sha256": "8a51a38d7eb0b1155ba579bcc84c4014713c514f3d9e5242d3aa54486691ac5b",
+        "prediction_sha256": "755fc6924d3005a50c7d208ffe344dd5a37f6b2a23d07f2d72548b764b3cd879",
+        "source_hash_verified": true,
+        "seconds": 3.5573097920278087,
+        "implementation_sha256": "2b2e3f0f998b80231964ee1ec058d10cd2d99128a88b07001638ac1fd2a66b1b"
+      },
+      "transformer": null
+    },
+    {
+      "dataset": "inject_nuinf.npz",
+      "bayesian": {
+        "rows": [
+          {
+            "dataset": "inject_nuinf.npz",
+            "amplitude": 0.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.24020175533680574,
+            "mse_se": 0.006515106368311922,
+            "rmse": 0.4901038209775616,
+            "status": "Exact Gaussian",
+            "mode_accuracy": 0.9045,
+            "injection_time": 30,
+            "injection_step_mse": 0.20778704729192504,
+            "injection_step_mse_se": 0.011100971643170041,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.21277078359124768,
+            "response_mse_se": 0.007837485241096502,
+            "delta_mse_vs_zero": 0.0,
+            "delta_mse_vs_zero_se": 0.0
+          },
+          {
+            "dataset": "inject_nuinf.npz",
+            "amplitude": 1.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.2411759682799733,
+            "mse_se": 0.006515834767447752,
+            "rmse": 0.49109669952054585,
+            "status": "Exact Gaussian",
+            "mode_accuracy": 0.9051,
+            "injection_time": 30,
+            "injection_step_mse": 0.24363801040995012,
+            "injection_step_mse_se": 0.011958575952367264,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.21815293138786387,
+            "response_mse_se": 0.007791110917916554,
+            "delta_mse_vs_zero": 0.0009742129431675699,
+            "delta_mse_vs_zero_se": 0.00017341574203896004
+          },
+          {
+            "dataset": "inject_nuinf.npz",
+            "amplitude": 2.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.24415393390963105,
+            "mse_se": 0.0065203523748843025,
+            "rmse": 0.4941193518874069,
+            "status": "Exact Gaussian",
+            "mode_accuracy": 0.9034,
+            "injection_time": 30,
+            "injection_step_mse": 0.34804221971031235,
+            "injection_step_mse_se": 0.014772977431277973,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.23426802880028064,
+            "response_mse_se": 0.007846313403666573,
+            "delta_mse_vs_zero": 0.00395217857282529,
+            "delta_mse_vs_zero_se": 0.00035833431534729437
+          },
+          {
+            "dataset": "inject_nuinf.npz",
+            "amplitude": 3.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.24940892061347417,
+            "mse_se": 0.006548115242579254,
+            "rmse": 0.4994085708250051,
+            "status": "Exact Gaussian",
+            "mode_accuracy": 0.8986666666666666,
+            "injection_time": 30,
+            "injection_step_mse": 0.5288796305000737,
+            "injection_step_mse_se": 0.020304284233886635,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.26257025970033,
+            "response_mse_se": 0.008062653119804367,
+            "delta_mse_vs_zero": 0.009207165276668434,
+            "delta_mse_vs_zero_se": 0.0005775564003044011
+          },
+          {
+            "dataset": "inject_nuinf.npz",
+            "amplitude": 5.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.26730097597287794,
+            "mse_se": 0.006644940088451448,
+            "rmse": 0.5170115820490658,
+            "status": "Exact Gaussian",
+            "mode_accuracy": 0.8791,
+            "injection_time": 30,
+            "injection_step_mse": 1.1231714910901687,
+            "injection_step_mse_se": 0.03469335636212854,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.3584815067429355,
+            "response_mse_se": 0.00911518548932648,
+            "delta_mse_vs_zero": 0.02709922063607223,
+            "delta_mse_vs_zero_se": 0.0011280875758902726
+          },
+          {
+            "dataset": "inject_nuinf.npz",
+            "amplitude": 10.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.36578578048558036,
+            "mse_se": 0.007649302407066156,
+            "rmse": 0.6048022656088354,
+            "status": "Exact Gaussian",
+            "mode_accuracy": 0.8012666666666667,
+            "injection_time": 30,
+            "injection_step_mse": 3.9763811744649296,
+            "injection_step_mse_se": 0.07786452917813427,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 0.879876989935557,
+            "response_mse_se": 0.017377124118828094,
+            "delta_mse_vs_zero": 0.12558402514877465,
+            "delta_mse_vs_zero_se": 0.003058033231896728
+          },
+          {
+            "dataset": "inject_nuinf.npz",
+            "amplitude": 20.0,
+            "sequences": 500,
+            "steps": 60,
+            "mse": 0.8327523971961164,
+            "mse_se": 0.012860371102685389,
+            "rmse": 0.9125526818743762,
+            "status": "Exact Gaussian",
+            "mode_accuracy": 0.6885333333333333,
+            "injection_time": 30,
+            "injection_step_mse": 16.54473706110373,
+            "injection_step_mse_se": 0.24808063824780677,
+            "response_window": [
+              30,
+              40
+            ],
+            "response_mse": 3.3229460678490406,
+            "response_mse_se": 0.05124999655285738,
+            "delta_mse_vs_zero": 0.5925506418593106,
+            "delta_mse_vs_zero_se": 0.01012889084958988
+          }
+        ],
+        "source_sha256": "2b386acb43df1194909bed11a2ddfdec04c3e0b2d9e8046dd903b61850994fcd",
+        "prediction_sha256": "c77e3ab00a826672a3eecd6fc7e38fce87d46d3c2ea4fb695c30d01623783dcd",
+        "source_hash_verified": true,
+        "seconds": 4.600091542000882,
+        "implementation_sha256": "2b2e3f0f998b80231964ee1ec058d10cd2d99128a88b07001638ac1fd2a66b1b"
+      },
+      "transformer": null
+    },
+    {
+      "dataset": "main_nu3.npz",
+      "bayesian": {
+        "rows": [
+          {
+            "dataset": "main_nu3.npz",
+            "amplitude": null,
+            "sequences": 2000,
+            "steps": 60,
+            "mse": 0.23596091249511028,
+            "mse_se": 0.0037991679473821064,
+            "rmse": 0.4857580802159757,
+            "status": "Checked quadrature",
+            "mode_accuracy": 0.8740833333333333
+          }
+        ],
+        "source_sha256": "62ce2614fb34e3e746d90d1f474ddf30b531ba2818d948c55d59ea2cc3fccff5",
+        "prediction_sha256": "9d5a5600d0fee480285d64f1ac8e8683ee69bad2048f46243fb07c0359b376cf",
+        "source_hash_verified": true,
+        "seconds": 615.2304592080181,
+        "implementation_sha256": "2b2e3f0f998b80231964ee1ec058d10cd2d99128a88b07001638ac1fd2a66b1b"
+      },
+      "transformer": null
+    }
+  ]
+}

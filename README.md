@@ -201,7 +201,7 @@ python scripts/score_benchmarks.py --bayes-dir results/bayes_reference --output-
 # Later: add --transformer-dir results/tf_L4 to populate the comparison columns.
 ```
 
-The generated table is `reports/benchmark_results.md`, with provenance and
+The [benchmark comparison table](reports/benchmark_results.md) includes its completion count, with provenance and
 additional metrics in `reports/benchmark_results.json`. MSE sums the two state
 coordinates before averaging; per-coordinate transformer MSE must be multiplied
 by two for comparison. Raw predictions and resumable checkpoints stay under
