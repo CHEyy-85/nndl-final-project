@@ -137,7 +137,12 @@ Every function takes the variance `r` and computes $r_\nu$ inside.
 
 ```
 src/generator.py          the generator: generate, train_stream, make_tokens, a_path, inject, load, save
+src/transformer.py        FilterTransformer, the causal state and mode estimator
+src/training.py           sampling, device selection, loss, learning rate and validation
+scripts/train_transformer.py  train or resume a run
+scripts/eval_transformer.py   validate a checkpoint and optionally export test predictions
 tests/test_generator.py   the checks of Section 7:  python -m pytest tests -q
+tests/test_transformer.py output shapes, causality and prediction format
 scripts/make_test_sets.py writes data/test/ and data/val/ with the seeds above
 data/test/, data/val/     committed .npz files (made with numpy 2.4.3)
 src/kalman.py             (to do) kf_predict, kf_update: the one routine every filter is built on
@@ -171,3 +176,144 @@ In `generate(J, rng, nu=None, switch="prior")`:
 - `switch="none"` forces `tau = -1`, which is used for the injection sets.
 
 A batch of 512 takes about 4 ms on a laptop CPU, so the generator will not slow training down.
+
+### 9. Trying the transformer
+
+The model was tested with Python 3.11 and PyTorch 2.8.0. From the repo root,
+run `python3.11 -m pytest tests -q` to check the generator and transformer.
+
+```python
+import torch
+from src.generator import train_stream
+from src.transformer import FilterTransformer
+
+model = FilterTransformer()  # 4 blocks, width 128, 4 heads
+tokens, batch = next(train_stream(batch_size=8))
+inputs = torch.from_numpy(tokens)
+x_hat, mode_logits = model(inputs)
+print(x_hat.shape)        # (8, 60, 2)
+print(mode_logits.shape)  # (8, 60)
+
+# Evaluation uses the same inputs and converts the logits to probabilities.
+model.eval()
+predictions = model.predict(batch)  # NumPy arrays named x_hat and p_b
+```
+
+The weights start out random. Use this example to check the inputs and outputs
+before training. To try a different depth, set `n_layers` in `FilterTransformer`.
+
+### 10. Training and resuming
+
+Run the commands from the repo root. Use a new directory for each experiment.
+On Windows, use `py -3.11` in place of `python3.11` if using the Python launcher.
+The scripts use NumPy and PyTorch. The tests also use pytest and SciPy.
+
+First, check that the model can memorize 16 sequences. Watch `train_mse` fall.
+The validation set stays independent, so its error may rise during this check.
+
+```sh
+python3.11 scripts/train_transformer.py runs/debug --setting gaussian-no-switch --overfit --batch-size 16 --steps 500 --val-every 100
+```
+
+Next, drop `--overfit` to generate a fresh batch every step. Each command below
+starts from new weights. Use the short Gaussian pilot to check the training
+curve before deciding on the length of the later runs.
+
+```sh
+python3.11 scripts/train_transformer.py runs/gaussian_fixed --setting gaussian-no-switch --steps 2000 --val-every 250
+python3.11 scripts/train_transformer.py runs/gaussian_switch --setting gaussian --steps 20000
+python3.11 scripts/train_transformer.py runs/full --setting full --steps 50000
+```
+
+| Setting | Training data | Fixed validation data |
+|---|---|---|
+| `gaussian-no-switch` | Gaussian noise, unknown constant mode | 2,000 generated sequences, seed 3001 |
+| `gaussian` | Gaussian noise, standard switch prior | 2,000 generated sequences, seed 3002 |
+| `full` (default) | Training mixture of noise levels and standard switch prior | Committed `data/val/val.npz` |
+
+- Defaults are 4 layers, width 128, 4 heads, batch size 256 and 50,000 steps.
+  Use `--layers`, `--d-model`, `--heads`, `--batch-size`, `--steps` and `--seed` to change them.
+- The objective is the mean squared distance to the 2-D state plus 0.1 times
+  binary cross-entropy on the mode. AdamW uses weight decay 0.01 and gradient
+  norm clipping at 1.0. The learning rate warms up to 0.0003 over the first
+  10% of steps (up to 1,000), then decays on a cosine schedule. Use `--lr` and
+  `--warmup` to override these values.
+- Automatic device selection tries CUDA, MPS, then CPU. Training uses bfloat16
+  mixed precision on compatible CUDA devices and float32 elsewhere. Validation
+  uses float32. Use `--device` and `--precision` to override the selection.
+- Validation and saving happen every `--val-every` steps (default 1,000) and on
+  the final step. `metrics.csv` records training averages since the previous
+  validation, the current learning rate, throughput and validation metrics.
+  `config.json` stores the training settings. Files under `runs/` are ignored by Git.
+
+To continue after an interruption, use the same run directory with `--resume`.
+The script restores the weights, AdamW state, step, training data stream and
+metric history from `last.pt`. The original step budget and schedule stay fixed.
+Device and precision are selected again on the current machine.
+
+```sh
+python3.11 scripts/train_transformer.py runs/gaussian_fixed --resume
+```
+
+### 11. Evaluating a checkpoint
+
+`best.pt` contains the weights with the lowest validation state MSE.
+`last.pt` contains the most recent saved weights. Either file works here.
+
+```sh
+python3.11 scripts/eval_transformer.py runs/gaussian_fixed/best.pt
+```
+
+By default this scores the matching validation set. For `gaussian-no-switch`
+it also reports the relative MSE gap to an exact two-mode Gaussian filter.
+The starting mode is hidden, so the filter averages two Kalman estimates
+using their posterior mode probabilities.
+
+After selecting a final checkpoint, explicitly request test predictions with
+`--export-dir`. Use a fresh directory named for the model depth. The script
+writes the main and injection files in the format of Section 5.
+
+```sh
+python3.11 scripts/eval_transformer.py runs/full/best.pt --export-dir results/tf_L4
+```
+
+### 12. Full training on the Windows RTX 5070 Ti
+
+Use 64-bit Python 3.11 and an NVIDIA driver compatible with CUDA 12.8.
+From PowerShell in the project folder, run
+
+```powershell
+py -3.11 scripts/run_rtx.py
+```
+
+The launcher creates `.venv-rtx`, installs NumPy 1.26.1 and the
+[PyTorch 2.8.0 CUDA 12.8 build](https://pytorch.org/get-started/previous-versions/#v280),
+and checks a bfloat16 matrix multiply on the GPU. The first setup requires
+internet access. Add `--check-only` to stop after the GPU check.
+
+The full run starts with new weights and draws 256 fresh sequences per step
+from the switching prior and noise mixture. There is no training file to copy.
+The launcher runs 50,000 steps with a 1,000-step warmup, validates every 1,000
+steps and scores `best.pt` at the end. Running the same command again resumes
+from `runs/full_rtx/last.pt` when present.
+
+| Model snapshot | Sequences drawn |
+|---|---:|
+| `step_5000.pt` | 1,280,000 |
+| `step_10000.pt` | 2,560,000 |
+| `step_25000.pt` | 6,400,000 |
+| `step_50000.pt` | 12,800,000 |
+
+These snapshots share one learning rate schedule. To compare models optimized
+for different step budgets, run separate schedules using `--steps`.
+
+The trainer's `--val-grid` option adds four diagnostic groups to `metrics.csv`.
+It generates 1,000 sequences each at ν = 3, 5, 10 and ∞ with seeds 3201–3204,
+once at startup. Each `mse_nu*` column covers every time step in that group.
+The corresponding `_switch5` column covers only the first five steps starting
+at each true switch. The shared `data/val/val.npz` alone determines `best.pt`.
+The launcher never reads the official test files.
+
+Keep the entire `runs/full_rtx` directory to resume or analyze the run on
+another machine. A training-only ZIP omits the official test files. Use the
+full repository for the final export in Section 11.
