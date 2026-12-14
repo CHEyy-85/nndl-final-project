@@ -152,7 +152,8 @@ tests/test_eval_transformer.py  Gaussian reference and prediction exports
 scripts/make_test_sets.py       writes data/test/ and data/val/ with the seeds above
 data/test/, data/val/           committed .npz files (made with numpy 2.4.3)
 results/<method>/               prediction files in the format of Section 5
-results/tf_L4/                  four-layer transformer predictions for all eight test files
+results/tf_L4/                  four-layer transformer predictions for eight test files and validation
+reports/benchmark_results.md    transformer and Bayesian reference scores
 ```
 
 Run everything from the repo root.
@@ -282,7 +283,10 @@ it also reports the relative MSE gap to an exact two-mode Gaussian filter.
 The starting mode is hidden, so the filter averages two Kalman estimates
 using their posterior mode probabilities.
 
-The four-layer model's predictions are in [`results/tf_L4/`](results/tf_L4/).
+The [benchmark comparison](reports/benchmark_results.md) covers all eight
+test files and the validation set. The four-layer model's predictions are in
+[`results/tf_L4/`](results/tf_L4/).
+
 To export the main and injection files from another run, pass a new directory
 to `--export-dir`. The script refuses to overwrite an existing directory.
 
