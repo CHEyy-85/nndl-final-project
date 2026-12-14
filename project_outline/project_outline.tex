@@ -418,7 +418,7 @@ A large residual gives a small $\E[\lambda]$, a larger effective noise and a sma
 \[
 p(y_t \mid \text{mode } j) \approx t_\nu\!\left(y_t;\ \ c\T m_j^-,\ \ \text{scale}^2 = c\T P_j^- c + \rnu\right).
 \]
-Deliverable: \texttt{vb\_update(m\_pred, P\_pred, y, c, nu, r, iters)} returning $(m, P, \E[\lambda])$, where $r$ is the variance and $\rnu$ is computed inside. The filter track plugs it into IMM.
+Deliverable: \texttt{vb\_update(m\_pred, P\_pred, y, c, nu, r, iters)} returning $(m, P, \E[\lambda])$, where $r$ is the variance and $\rnu$ is computed inside. The filter track plugs it into IMM. Implemented in \texttt{src/kalman.py}; with $\nu = \infty$ it is exactly the Kalman update (tested).
 
 \paragraph{References for this track.} Van Trees~\cite{vantrees1968} and Tichavsk\'y et al.~\cite{tichavsky1998} for the bound; Dawid~\cite{dawid1973}, O'Hagan~\cite{ohagan1979} and O'Hagan and Pericchi~\cite{ohagan2012} for outlier rejection; S\"arkk\"a and Nummenmaa~\cite{sarkka2009}, Pich\'e et al.~\cite{piche2012}, Roth et al.~\cite{roth2013}, Agamennoni et al.~\cite{agamennoni2012} and Huang et al.~\cite{huang2017} for the variational filter.
 
@@ -438,7 +438,7 @@ Clairvoyant KF & Reference line, sanity check & Exact at $\nu = \infty$, given t
 64-history bank & Exact Bayes at $\nu = \infty$; validates the PF & Exact at $\nu = \infty$ only & No & Exact prior, by enumeration & 64 KFs \\
 IMM & Practical baseline & Approximate & No & Markov prior, merged to 2 Gaussians & 2 KFs + mixing \\
 Robust IMM & Practical robust baseline (optional) & Approximate & Yes (variational update) & Markov prior & $2 \times n_{\mathrm{it}}$ updates \\
-\textbf{RB particle filter} & \textbf{Bayes-optimal ceiling} & \textbf{Converges to exact as $N \to \infty$} & \textbf{Yes (samples $\lambda$)} & \textbf{Exact prior (samples the mode)} & \textbf{$N$ KFs} \\
+\textbf{RB particle filter} & \textbf{Bayes-optimal ceiling} & \textbf{Converges to exact as $N \to \infty$} & \textbf{Yes (samples $\lambda$)} & \textbf{Exact prior (samples the mode, optimal proposal)} & \textbf{$N$ KFs} \\
 \bottomrule
 \end{tabularx}
 }
@@ -480,8 +480,25 @@ Under Gaussian noise this is the exact Bayes filter: no approximation, no random
 \end{align*}
 Start with $\mu = [1/2, 1/2]$, which handles the random starting mode. IMM is approximate in two ways. It merges Gaussians every step, and its prior is wrong: it allows switches outside $t = 15$--$45$ and switching back. Setting $p$ is a tuning choice. Report the best value from $p \in \{0.001, 0.003, 0.01, 0.03, 0.1\}$; the natural value is $1/62 \approx 0.016$. Sweeping $p$ also gives the outlier-vs-switch trade-off curve for free: large $p$ reacts fast to switches but chases outliers.
 
+Implemented as \texttt{imm(y, A, c, u, p, robust)} in \texttt{src/filters.py}; \texttt{robust=True} is robust IMM (variational update and Student-$t$ mode likelihood per mode). Tests: with $p = 0$ IMM equals the exact two-filter bank; robust IMM equals IMM when $\nu = \infty$. First numbers on 500 test sequences per file (MSE; IMM's best $p$ was $0.01$ in every row):
+
+\begin{center}
+\small
+\begin{tabular}{lccc}
+\toprule
+& 64-history bank & IMM & Robust IMM \\
+\midrule
+$\nu = \infty$ & 0.2419 & 0.2436 & 0.2436 \\
+$\nu = 10$ & 0.2596 & 0.2611 & 0.2610 \\
+$\nu = 3$ & 0.2527 & 0.2557 & 0.2445 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
 \subsection{Rao--Blackwellized particle filter (the Bayes optimum)}
-Only two things break linearity: the mode and the noise precision $\lambda_t$. Each particle samples those and runs an exact Kalman filter for $x$ (the mixture Kalman filter of Chen and Liu~\cite{chen2000}). A particle carries a mode $s$, a flag \texttt{has\_switched}, a mean $m$, a covariance $P$ and a weight $w$.
+Only two things break linearity: the mode and the noise precision $\lambda_t$. Each particle samples those and runs an exact Kalman filter for $x$ (the mixture Kalman filter of Chen and Liu~\cite{chen2000}). A particle carries a mode $s$, a flag \texttt{has\_switched}, a mean $m$, a covariance $P$ and a weight $w$. It does not store its mode path: the flag is all the prior needs (at most one switch), and $m, P$ already summarise what the path did to $x$. Half the particles start in each mode, so both orders ($a \to b$ and $b \to a$) are covered.
+
+$\lambda_t$ is drawn from its prior. The mode is \emph{not} drawn blind from the prior: it has only two values, so each particle scores both and draws $s_t$ from its exact conditional given $y_t$ (the optimal proposal for a discrete variable, in the spirit of Fearnhead and Clifford~\cite{fearnhead2003}). The weight then multiplies by the likelihood with the mode summed out. Both modes share the particle's $\lambda_t$, since $\lambda$ does not depend on the mode.
 
 \begin{algorithm}[h]
 \caption{Rao--Blackwellized particle filter for one sequence}
@@ -491,14 +508,17 @@ Only two things break linearity: the mode and the noise precision $\lambda_t$. E
 \State For each particle $i$: $s^{(i)} \sim \{a, b\}$ uniformly, \texttt{has\_switched}$^{(i)} \gets$ False, $m^{(i)} \gets 0$, $P^{(i)} \gets I$, $w^{(i)} \gets 1/N$
 \For{$t = 1, \dots, T$}
   \For{each particle $i$}
-    \If{not \texttt{has\_switched}$^{(i)}$ and $u \sim U[0,1] < h_t$} \Comment{before predict: $s_t$ produces $x_t$}
-      \State flip $s^{(i)}$; \texttt{has\_switched}$^{(i)} \gets$ True
-    \EndIf
-    \State $m^{(i)} \gets A_{s^{(i)}} m^{(i)}$, \quad $P^{(i)} \gets A_{s^{(i)}} P^{(i)} A_{s^{(i)}}\T + qI$ \Comment{predict}
     \State $\lambda^{(i)} \sim \Gam(\tfrac{\nu}{2}, \text{rate } \tfrac{\nu}{2})$ \quad ($\lambda^{(i)} = 1$ if $\nu = \infty$)
-    \State $w^{(i)} \gets w^{(i)} \cdot \N\big(y_t;\ c\T m^{(i)},\ c\T P^{(i)} c + \rnu/\lambda^{(i)}\big)$ \Comment{weight, $\rnu$ never $r$}
-    \State $K \gets P^{(i)} c \,/\, \big(c\T P^{(i)} c + \rnu/\lambda^{(i)}\big)$
-    \State $m^{(i)} \gets m^{(i)} + K\,(y_t - c\T m^{(i)})$, \quad $P^{(i)} \gets P^{(i)} - K\, c\T P^{(i)}$ \Comment{update}
+    \State $h \gets 0$ if \texttt{has\_switched}$^{(i)}$, else $h_t$ \Comment{$h_t = 0$ outside $t \in 15..45$}
+    \For{$j \in \{a, b\}$} \Comment{score both modes; $s_t$ produces $x_t$}
+      \State $\pi_j \gets 1 - h$ if $j = s^{(i)}$, else $h$ \Comment{prior of moving to $j$}
+      \State $m^-_j \gets A_j m^{(i)}$, \quad $P^-_j \gets A_j P^{(i)} A_j\T + qI$ \Comment{predict}
+      \State $S_j \gets c\T P^-_j c + \rnu/\lambda^{(i)}$, \quad $L_j \gets \N\big(y_t;\ c\T m^-_j,\ S_j\big)$ \Comment{$\rnu$, never $r$}
+    \EndFor
+    \State $w^{(i)} \gets w^{(i)} \cdot \sum_j \pi_j L_j$ \Comment{mode summed out}
+    \State draw $s^{(i)} = j$ with probability $\pi_j L_j / \sum_{j'} \pi_{j'} L_{j'}$; if it changed, \texttt{has\_switched}$^{(i)} \gets$ True
+    \State $s \gets s^{(i)}$, \quad $K \gets P^-_{s} c / S_{s}$ \Comment{update with the drawn mode}
+    \State $m^{(i)} \gets m^-_{s} + K\,(y_t - c\T m^-_{s})$, \quad $P^{(i)} \gets P^-_{s} - K\, c\T P^-_{s}$
   \EndFor
   \State normalise $w$; \quad $\xhat_t \gets \sum_i w^{(i)} m^{(i)}$; \quad $\Pr(s_t = b) \gets \sum_i w^{(i)}\, \mathbf{1}[s^{(i)} = b]$
   \If{$\mathrm{ESS} = 1/\sum_i (w^{(i)})^2 < N/2$} resample \EndIf
@@ -509,9 +529,27 @@ Only two things break linearity: the mode and the noise precision $\lambda_t$. E
 \paragraph{Implementation notes.}
 \begin{itemize}
   \item Vectorise over sequences and particles: arrays of shape $(J, N, 2)$ and $(J, N, 2, 2)$. At $N = 1{,}000$ the full test set is about $3 \times 10^8$ particle-steps, minutes in numpy.
-  \item Only about $1.6\%$ of particles switch at each step in the window, so $N = 1{,}000$ leaves roughly 16 tracking a new switch per step. The convergence check below catches it if that is not enough.
-  \item Sampling $\lambda$ from its prior is enough for a scalar observation. If outlier steps show weight collapse, sample $\lambda$ from a grid weighted by the likelihood instead.
+  \item Scoring both modes costs at most two predicts per particle, and only for particles that have not switched inside the window. Measured cost is the same as the blind version (about 9\,s for 200 sequences at $N = 1{,}000$ on a laptop CPU).
+  \item Implemented as \texttt{rbpf(y, A, c, u, N, seed)} in \texttt{src/filters.py}, on the shared \texttt{kf\_predict} / \texttt{kf\_update} of \texttt{src/kalman.py}, next to \texttt{bank64}. Checks are in \texttt{tests/test\_filters.py}, including validation 1 below and identical modes reducing to one Kalman filter.
 \end{itemize}
+
+\paragraph{Why the optimal mode proposal.} The first version drew $s_t$ from the prior. Then only the $1.6$--$3\%$ of unswitched particles that happen to flip try the switch at each step, so right after a real switch few particles track the new mode. With the optimal proposal every unswitched particle weighs the switch at every step in the window. Both versions converge to the same answer (at $\nu = \infty$ both match the 64-history bank to $10^{-5}$ at $N = 3{,}000$). The difference is Monte Carlo noise: how much $\xhat$ changes between two runs with different seeds. Measured on 200 switching sequences at $\nu = 3$, where the MSE is about $0.219$ at every $N$:
+
+\begin{center}
+\small
+\begin{tabular}{lcccc}
+\toprule
+Monte Carlo noise, $\times 10^{-4}$ & $N = 100$ & $N = 300$ & $N = 1{,}000$ & $N = 3{,}000$ \\
+\midrule
+Blind proposal, all steps & 25 & 7.7 & 1.8 & 0.9 \\
+Optimal proposal, all steps & 17 & 5.1 & 1.8 & 0.7 \\
+Blind proposal, 10 steps after the switch & 65 & 24 & 4.6 & 2.9 \\
+Optimal proposal, 10 steps after the switch & 50 & 13 & 3.4 & 1.3 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent At $N \ge 1{,}000$ both are converged (noise $\le 0.1\%$ of the MSE), so the blind version would also have given correct ceiling numbers. The optimal version costs nothing extra, has about half the noise after a switch at small $N$, where detection delay is measured, and makes the convergence check easier to pass. The remaining blind part is $\lambda_t$: if outlier steps show weight collapse, score a small grid of $\lambda$ values the same way.
 
 \paragraph{Validation} (both required before any results are reported).
 \begin{itemize}
@@ -519,7 +557,7 @@ Only two things break linearity: the mode and the noise precision $\lambda_t$. E
   \item At $\nu = 3$, the MSE at $N \in \{1{,}000,\ 3{,}000,\ 10{,}000\}$ must stop changing. This is the evidence that the PF is the Bayes optimum.
 \end{itemize}
 
-\paragraph{References for this track.} Kalman~\cite{kalman1960}; Blom and Bar-Shalom~\cite{blom1988} and Bar-Shalom et al.~\cite{barshalom2001} for IMM; Gordon et al.~\cite{gordon1993} for the bootstrap PF; Chen and Liu~\cite{chen2000}, Doucet et al.~\cite{doucet2000} and Doucet et al.~\cite{doucet2001} for Rao--Blackwellized PF and jump Markov linear systems.
+\paragraph{References for this track.} Kalman~\cite{kalman1960}; Blom and Bar-Shalom~\cite{blom1988} and Bar-Shalom et al.~\cite{barshalom2001} for IMM; Gordon et al.~\cite{gordon1993} for the bootstrap PF; Chen and Liu~\cite{chen2000}, Doucet et al.~\cite{doucet2000} and Doucet et al.~\cite{doucet2001} for Rao--Blackwellized PF and jump Markov linear systems; Fearnhead and Clifford~\cite{fearnhead2003} for scoring every discrete successor instead of sampling it blind.
 
 %=====================================================================
 \section{Transformer track}
@@ -659,6 +697,7 @@ The 6-page limit fits about four figures and one main results table.
 \bibitem{gordon1993} N.~J. Gordon, D.~J. Salmond, A.~F.~M. Smith. Novel approach to nonlinear/non-Gaussian Bayesian state estimation. \emph{IEE Proceedings F}, 140(2):107--113, 1993.
 \bibitem{chen2000} R.~Chen, J.~S. Liu. Mixture Kalman filters. \emph{J.\ Royal Statistical Society B}, 62(3):493--508, 2000.
 \bibitem{doucet2000} A.~Doucet, N.~de Freitas, K.~Murphy, S.~Russell. Rao-Blackwellised particle filtering for dynamic Bayesian networks. \emph{UAI}, 2000.
+\bibitem{fearnhead2003} P.~Fearnhead, P.~Clifford. On-line inference for hidden Markov models via particle filters. \emph{J.\ Royal Statistical Society B}, 65(4):887--899, 2003.
 \bibitem{doucet2001} A.~Doucet, N.~J. Gordon, V.~Krishnamurthy. Particle filters for state estimation of jump Markov linear systems. \emph{IEEE Trans.\ Signal Processing}, 49(3):613--624, 2001.
 \bibitem{mcgee1985} L.~A. McGee, S.~F. Schmidt. Discovery of the Kalman filter as a practical tool for aerospace and industry. \emph{NASA Technical Memorandum 86847}, 1985.
 \bibitem{grewal2010} M.~S. Grewal, A.~P. Andrews. Applications of Kalman filtering in aerospace 1960 to the present. \emph{IEEE Control Systems Magazine}, 30(3):69--78, 2010.
