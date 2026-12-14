@@ -121,7 +121,7 @@ Method names: `kf_clair`, `bank64`, `imm_p{p}` (for example `imm_p0.01`), `rimm_
 Every function takes the variance `r` and computes $r_\nu$ inside.
 
 - `pcrb(A_path, c, nu, q, r)`: `A_path` is `(T, 2, 2)` for one sequence, the true mode path. It returns `(T,)` with $\mathrm{tr}(J_t^{-1})$ at $t = 1..T$, aligned with `x_hat[:, k]`. It starts from $J_0 = I$, since $x_0 \sim \mathcal N(0, I)$.
-- `vb_update(m_pred, P_pred, y, c, nu, r, iters)` returns `(m, P, E_lambda)`. It is the robust measurement update used inside robust IMM.
+- `vb_update(m_pred, P_pred, y, c, nu, r, iters)` in `src/kalman.py` returns `(m, P, E_lambda)` for robust IMM. The `nu` argument broadcasts over the batch. At `nu=np.inf` it gives the standard Kalman update.
 - `influence_exact(e, S0, nu, r)`: the exact influence of an innovation `e` with predictive variance `S0`.
 
 ### 7. Checks the generator must pass
@@ -136,17 +136,23 @@ Every function takes the variance `r` and computes $r_\nu$ inside.
 ### 8. Layout and usage
 
 ```
-src/generator.py          the generator: generate, train_stream, make_tokens, a_path, inject, load, save
-src/transformer.py        FilterTransformer, the causal state and mode estimator
-src/training.py           sampling, device selection, loss, learning rate and validation
-scripts/train_transformer.py  train or resume a run
-scripts/eval_transformer.py   validate a checkpoint and optionally export test predictions
-tests/test_generator.py   the checks of Section 7:  python -m pytest tests -q
-tests/test_transformer.py output shapes, causality and prediction format
-scripts/make_test_sets.py writes data/test/ and data/val/ with the seeds above
-data/test/, data/val/     committed .npz files (made with numpy 2.4.3)
-src/kalman.py             (to do) kf_predict, kf_update: the one routine every filter is built on
-results/<method>/         (to do) prediction files in the format of Section 5
+src/generator.py                the generator: generate, train_stream, make_tokens, a_path, inject, load, save
+src/kalman.py                   kf_predict, kf_update, vb_update and switch_hazard
+src/filters.py                  bank64 (exact for Gaussian noise), imm, robust IMM and rbpf
+src/transformer.py              FilterTransformer, the causal state and mode estimator
+src/training.py                 sampling, device selection, loss, learning rate and validation
+scripts/train_transformer.py    train or resume a run
+scripts/eval_transformer.py     validate a checkpoint and optionally export test predictions
+scripts/run_rtx.py              set up CUDA PyTorch on Windows and launch the full run
+tests/test_generator.py         the generator checks in Section 7
+tests/test_filters.py           Kalman updates and baseline filters
+tests/test_transformer.py       output shapes, causality and prediction format
+tests/test_training.py          losses, validation, checkpoints and resuming
+tests/test_eval_transformer.py  Gaussian reference and prediction exports
+scripts/make_test_sets.py       writes data/test/ and data/val/ with the seeds above
+data/test/, data/val/           committed .npz files (made with numpy 2.4.3)
+results/<method>/               prediction files in the format of Section 5
+results/tf_L4/                  four-layer transformer predictions for all eight test files
 ```
 
 Run everything from the repo root.
@@ -154,16 +160,23 @@ Run everything from the repo root.
 ```python
 from src.generator import generate, train_stream, make_tokens, a_path, inject, load
 
-# Training (transformer): endless fresh batches from the training mix of nu
-for tokens, batch in train_stream(batch_size=512, seed=10_000):  # seed >= 10,000
-    x_target = batch["x"][:, 1:]        # (B, T, 2) target for the state head
-    s_target = batch["s"]               # (B, T)    target for the mode head (1 = b)
-    ...                                 # tokens: (B, T, 12) float32; torch.from_numpy(tokens)
+# Take one transformer batch from the endless training stream.
+stream = train_stream(batch_size=512, seed=10_000)
+tokens, batch = next(stream)            # (B, T, 12) float32
+x_target = batch["x"][:, 1:]            # (B, T, 2) target for the state head
+s_target = batch["s"]                   # (B, T)    target for the mode head (1 = b)
 
 # Evaluation: load a fixed test file
 d = load("data/test/main_nu3.npz")      # dict with the keys of Section 3
 A_path = a_path(d)                      # (J, T, 2, 2), for the clairvoyant KF and the bound
 tokens = make_tokens(d)                 # (J, T, 12)
+
+# Each baseline returns x_hat and p_b as in Section 5.
+from src.filters import bank64, imm, rbpf
+out = bank64(d["y"], d["A"], d["c"])
+out = imm(d["y"], d["A"], d["c"], d["u"], p=0.01)               # imm_p0.01
+out = imm(d["y"], d["A"], d["c"], d["u"], p=0.01, robust=True)  # rimm_p0.01
+out = rbpf(d["y"], d["A"], d["c"], d["u"], N=1000, seed=0)
 
 # Injection: one run per a in d["a_grid"]
 d = load("data/test/inject_nu3.npz")
@@ -180,7 +193,7 @@ A batch of 512 takes about 4 ms on a laptop CPU, so the generator will not slow 
 ### 9. Trying the transformer
 
 The model was tested with Python 3.11 and PyTorch 2.8.0. From the repo root,
-run `python3.11 -m pytest tests -q` to check the generator and transformer.
+run `python3.11 -m pytest tests -q` to check the generator, filters and transformer.
 
 ```python
 import torch
@@ -269,12 +282,12 @@ it also reports the relative MSE gap to an exact two-mode Gaussian filter.
 The starting mode is hidden, so the filter averages two Kalman estimates
 using their posterior mode probabilities.
 
-After selecting a final checkpoint, explicitly request test predictions with
-`--export-dir`. Use a fresh directory named for the model depth. The script
-writes the main and injection files in the format of Section 5.
+The four-layer model's predictions are in [`results/tf_L4/`](results/tf_L4/).
+To export the main and injection files from another run, pass a new directory
+to `--export-dir`. The script refuses to overwrite an existing directory.
 
 ```sh
-python3.11 scripts/eval_transformer.py runs/full/best.pt --export-dir results/tf_L4
+python3.11 scripts/eval_transformer.py runs/full/best.pt --export-dir runs/full/tf_L4
 ```
 
 ### 12. Full training on the Windows RTX 5070 Ti
