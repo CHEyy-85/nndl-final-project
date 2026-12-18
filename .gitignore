@@ -15,3 +15,5 @@ __pycache__/
 /scripts/probe_tail_history.py
 /tests/test_tail_input.py
 neurips_2026.tex
+tmp/
+.venv/

@@ -41,7 +41,7 @@ The constants are $q = 0.05$ and $r = 0.1$, the same for every sequence. When $\
 | $\nu$, in training | $u = 1/\nu$ is $0$ (Gaussian) with probability 0.2, and $u \sim U[0, 1/3]$ otherwise. So $\nu \in [3, \infty)$. |
 | $\nu$, in test sets | Fixed per file: $\nu \in \{3, 5, 10, \infty\}$. |
 
-Under this prior there are four equally likely cases: stay in $a$, stay in $b$, $a \to b$ and $b \to a$. $P(\text{no switch}) = 1/2$ and $P(\text{switch at a given } \tau) = 1/62$. The hazard is $h_t = \frac{1/62}{1 - (t-15)/62}$ for $t \in \{15, \dots, 45\}$ and $0$ otherwise. The filters that use the exact prior (the bank and the RBPF) use this $h_t$.
+Under this prior there are four equally likely cases: stay in $a$, stay in $b$, $a \to b$ and $b \to a$. $P(\text{no switch}) = 1/2$ and $P(\text{switch at a given } \tau) = 1/62$. The hazard is $h_t = \frac{1/62}{1 - (t-15)/62}$ for $t \in \{15, \dots, 45\}$ and $0$ otherwise. Filters can encode this prior using $h_t$, or directly in full-history prior weights. Do not multiply the hazard into weights that already contain the full switch-time prior.
 
 ### 3. Arrays: names, shapes, indexing
 
@@ -362,3 +362,50 @@ accuracy tables and figure. These commands use NumPy, PyTorch and Matplotlib.
 python3.11 scripts/compare_widths.py
 python3.11 scripts/plot_widths.py
 ```
+
+### 14. Bayesian reference implementation
+
+The local theory implementation is in `src/bayes_filters.py`, with a prediction-only
+runner in `scripts/predict_benchmarks.py`. It supports every committed main,
+injection, and validation file, plus separate known-start subsets.
+
+- Gaussian noise: exact finite Kalman-filter history bank.
+- Student-t noise: deterministic quadrature of the exact Bayesian density
+  recursion, with grid-refinement and domain-expansion checks. Finite-grid
+  predictions are numerical approximations, not certified optima.
+- Evaluation is separate from inference: `scripts/score_benchmarks.py` computes state MSE and writes transformer-ready comparison tables.
+
+See [the formulations and commands](docs/bayesian_formulations.md) before running
+the benchmarks. Install numerical dependencies from `requirements-bayes.txt`.
+
+```bash
+python -m unittest discover -s tests -p 'test_b*.py' -v
+python scripts/predict_benchmarks.py --suite all --output-dir results/bayes_reference --dry-run
+```
+
+Run the complete suite with resumable, checked numerical integration:
+
+```bash
+python -m pip install -r requirements-bayes-fast.txt
+python scripts/run_bayes_suite.py --workers 8 --output-dir results/bayes_reference
+python scripts/score_benchmarks.py --bayes-dir results/bayes_reference --output-dir reports
+# Later: add --transformer-dir results/tf_L4 to populate the comparison columns.
+```
+
+The [benchmark comparison table](reports/benchmark_results.md) includes its completion count, with provenance and
+additional metrics in `reports/benchmark_results.json`. MSE sums the two state
+coordinates before averaging; per-coordinate transformer MSE must be multiplied
+by two for comparison. The nine final prediction files are committed under `results/bayes_reference/`.
+Temporary checkpoints, trial runs and the local environment are ignored. To
+recompute predictions from scratch, choose a fresh output directory rather
+than the committed results directory.
+
+Audit the saved predictions and their numerical acceptance records:
+
+```bash
+python scripts/audit_benchmarks.py
+```
+
+The audit checks all nine datasets, source and implementation hashes, covariance
+validity, numerical convergence, and that future injections do not change past
+estimates. Its record is saved in `reports/numerical_audit.json`.
