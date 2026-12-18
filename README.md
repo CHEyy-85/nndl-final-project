@@ -1,6 +1,8 @@
 # nndl-final-project
 In-Context Learning of Robust Filters with Transformers for Linear Dynamical Systems
 
+[Bayesian and transformer benchmarks](reports/benchmark_results.md) · [Transformer width study](reports/transformer_width.md)
+
 ---
 
 ## Data contract
@@ -116,6 +118,9 @@ For injection files, `x_hat` and `p_b` gain a leading axis over `a_grid`: `x_hat
 
 Method names: `kf_clair`, `bank64`, `imm_p{p}` (for example `imm_p0.01`), `rimm_p{p}`, `rbpf_N{N}`, `tf_L{layers}`.
 
+The original four-layer transformer uses `tf_L4` for width 128. Smaller widths
+append the embedding dimension, giving `tf_L4_d64` and `tf_L4_d32`.
+
 ### 6. Theory functions
 
 Every function takes the variance `r` and computes $r_\nu$ inside.
@@ -143,17 +148,24 @@ src/transformer.py              FilterTransformer, the causal state and mode est
 src/training.py                 sampling, device selection, loss, learning rate and validation
 scripts/train_transformer.py    train or resume a run
 scripts/eval_transformer.py     validate a checkpoint and optionally export test predictions
+scripts/compare_widths.py       score all three widths and bootstrap paired test errors
+scripts/plot_widths.py          create the width comparison figure from the scores
+scripts/time_widths.py          time the three selected checkpoints on CUDA
 scripts/run_rtx.py              set up CUDA PyTorch on Windows and launch the full run
 tests/test_generator.py         the generator checks in Section 7
 tests/test_filters.py           Kalman updates and baseline filters
 tests/test_transformer.py       output shapes, causality and prediction format
 tests/test_training.py          losses, validation, checkpoints and resuming
 tests/test_eval_transformer.py  Gaussian reference and prediction exports
+tests/test_compare_widths.py    width comparison metrics and validation export
 scripts/make_test_sets.py       writes data/test/ and data/val/ with the seeds above
 data/test/, data/val/           committed .npz files (made with numpy 2.4.3)
 results/<method>/               prediction files in the format of Section 5
-results/tf_L4/                  four-layer transformer predictions for eight test files and validation
-reports/benchmark_results.md    transformer and Bayesian reference scores
+results/tf_L4/                  width 128 predictions for eight test files and validation
+results/tf_L4_d64/              width 64 predictions on the same nine files
+results/tf_L4_d32/              width 32 predictions on the same nine files
+reports/benchmark_results.md    all three widths alongside the Bayesian reference
+reports/transformer_width.md    parameter counts, error intervals and GPU timing
 ```
 
 Run everything from the repo root.
@@ -283,15 +295,15 @@ it also reports the relative MSE gap to an exact two-mode Gaussian filter.
 The starting mode is hidden, so the filter averages two Kalman estimates
 using their posterior mode probabilities.
 
-The [benchmark comparison](reports/benchmark_results.md) covers all eight
-test files and the validation set. The four-layer model's predictions are in
-[`results/tf_L4/`](results/tf_L4/).
+The [benchmark comparison](reports/benchmark_results.md) links each model's
+predictions and full scorer output. The main test average excludes validation
+and the separate outlier injection experiments.
 
-To export the main and injection files from another run, pass a new directory
-to `--export-dir`. The script refuses to overwrite an existing directory.
+To export all nine files from a full run, use a new directory and include
+`--include-val`. Omit it to export only the eight test files.
 
 ```sh
-python3.11 scripts/eval_transformer.py runs/full/best.pt --export-dir runs/full/tf_L4
+python3.11 scripts/eval_transformer.py runs/full/best.pt --export-dir runs/full/tf_L4 --include-val
 ```
 
 ### 12. Full training on the Windows RTX 5070 Ti
@@ -334,3 +346,19 @@ The launcher never reads the official test files.
 Keep the entire `runs/full_rtx` directory to resume or analyze the run on
 another machine. A training-only ZIP omits the official test files. Use the
 full repository for the final export in Section 11.
+
+### 13. Smaller transformers
+
+All three models receive the two candidate dynamics matrices, the measurement
+vector and the reciprocal degrees of freedom. They use four blocks and four heads.
+The [width study](reports/transformer_width.md) includes training commands and
+a [LaTeX table](reports/transformer_width.tex).
+
+The saved predictions for [width 128](results/tf_L4/), [width 64](results/tf_L4_d64/)
+and [width 32](results/tf_L4_d32/) are enough to reproduce the width study's
+accuracy tables and figure. These commands use NumPy, PyTorch and Matplotlib.
+
+```sh
+python3.11 scripts/compare_widths.py
+python3.11 scripts/plot_widths.py
+```

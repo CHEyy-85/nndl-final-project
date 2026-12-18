@@ -99,9 +99,13 @@ def main(argv=None):
     parser.add_argument("--device", choices=["auto", "cuda", "mps", "cpu"], default="auto")
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--export-dir", type=Path, help="Also write predictions for all test files")
+    parser.add_argument("--include-val", action="store_true",
+                        help="Include the shared val.npz in a full-model benchmark export")
     args = parser.parse_args(argv)
     if args.batch_size < 1:
         parser.error("batch size must be positive")
+    if args.include_val and args.export_dir is None:
+        parser.error("--include-val requires --export-dir")
 
     device = training.choose_device(args.device)
     checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
@@ -111,6 +115,8 @@ def main(argv=None):
     model.eval()
 
     setting = config["setting"]
+    if args.include_val and setting != "full":
+        parser.error("Only full runs use the shared val.npz for validation")
     batch = training.validation_batch(setting)
     tensors = training.batch_tensors(batch, device)
     mse, bce = training.validate(model, tensors, args.batch_size)
@@ -122,8 +128,14 @@ def main(argv=None):
         print(f"Two-mode Kalman MSE {reference_mse:.6f} | relative MSE gap {gap:+.2%}")
 
     if args.export_dir is not None:
+        sources = sorted((ROOT / "data/test").glob("*.npz"))
+        if not sources:
+            parser.error("No test files found. Use the full repository for exports.")
+        # The benchmark table scores the eight test files and validation separately.
+        if args.include_val:
+            sources.append(ROOT / "data/val/val.npz")
         args.export_dir.mkdir(parents=True, exist_ok=False)
-        for source in sorted((ROOT / "data/test").glob("*.npz")):
+        for source in sources:
             destination = args.export_dir / source.name
             export_file(model, source, destination, args.batch_size)
             print(f"Wrote {destination}")

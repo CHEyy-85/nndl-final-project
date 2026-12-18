@@ -3,3 +3,15 @@ __pycache__/
 .DS_Store
 /runs/
 /.venv-rtx/
+
+# Local experiments that withhold the noise parameter
+/results/tf_L*_hidden_nu/
+/reports/tail_input.md
+/reports/tail_*.csv
+/figures/tail_input.pdf
+/figures/tail_input.png
+/scripts/compare_tail_input.py
+/scripts/plot_tail_input.py
+/scripts/probe_tail_history.py
+/tests/test_tail_input.py
+neurips_2026.tex

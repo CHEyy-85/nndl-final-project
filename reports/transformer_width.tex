@@ -1,0 +1,22 @@
+% Include with \input{reports/transformer_width.tex}. Requires booktabs.
+\begin{table}[t]
+  \centering
+  \caption{Transformer width at fixed depth and training budget. Main MSE
+  averages squared state error over 8,000 sequences of 60 steps each.
+  Change is relative to width 128, with paired 95\% bootstrap intervals
+  over sequences for one training seed. Switch MSE covers the first five
+  steps starting at a true switch. Outlier MSE covers steps 30--40 after
+  adding $20\sqrt{r}$ to $y_{30}$ on the separate $\nu=3$ injection set.}
+  \label{tab:transformer-width}
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}rrrrrr@{}}
+    \toprule
+    Width & Parameters & Main MSE & Change [95\% CI] & Switch & Outlier \\
+    \midrule
+    128 & 803,075 & 0.24528 & ---                         & 0.29612 & 0.24473 \\
+     64 & 204,931 & 0.24639 & $+0.45\%$ [0.36, 0.54]     & 0.29839 & 0.26096 \\
+     32 &  53,315 & 0.25030 & $+2.05\%$ [1.88, 2.22]     & 0.30356 & 0.28567 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
