@@ -1,0 +1,10 @@
+method,ms_per_sequence,device,threads,sequences
+kf_clair,0.0123,Apple M3 Pro,1,200
+bank64,0.6697,Apple M3 Pro,1,200
+imm,0.0437,Apple M3 Pro,1,200
+rimm,0.1805,Apple M3 Pro,1,200
+rbpf_N1000,26.3574,Apple M3 Pro,1,200
+rbpf_N100,2.5953,Apple M3 Pro,1,200
+rbpf_N300,7.7658,Apple M3 Pro,1,200
+rbpf_N3000,77.8372,Apple M3 Pro,1,200
+rbpf_N10000,256.7662,Apple M3 Pro,1,200

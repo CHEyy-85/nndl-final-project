@@ -1,0 +1,261 @@
+% =====================================================================
+% Results section. Paste into the main NeurIPS file.
+% Needs in the preamble: \usepackage{booktabs} \usepackage{graphicx} \usepackage{amsmath}
+% (booktabs and amsmath are already loaded by most NeurIPS templates; graphicx is not).
+% Figures are read from figures/; adjust the path if the main file lives elsewhere.
+% Every number comes from reports/results_all.json, produced by
+%   python scripts/evaluate_all.py && python scripts/make_results_figures.py
+% The tables were pasted from report/results_tables.tex (same script).
+% Two citations are new to this section (check venue/pages before submission):
+%   \bibitem{bucy1971} R.~S. Bucy, K.~D. Senne. Digital synthesis of non-linear filters. \emph{Automatica}, 7(3):287--298, 1971.
+%   \bibitem{kramer1988} S.~C. Kramer, H.~W. Sorenson. Recursive Bayesian estimation using piece-wise constant approximations. \emph{Automatica}, 24(6):789--801, 1988.
+% =====================================================================
+
+\section{Results}\label{sec:results}
+
+\paragraph{Protocol.}
+Every method is scored on the same seeded test sets: 2{,}000 sequences at each $\nu \in \{\infty, 10, 5, 3\}$, about half of which switch regime, and 500 no-switch sequences per $\nu$ for the outlier-injection experiment. All methods are given $A_a$, $A_b$, $c$ and $\nu$; none is given the starting mode, the switch time $\tau$ or the noise precisions $\lambda_t$. The error is the squared distance $\|\hat x_t - x_t\|^2$ summed over both state coordinates and averaged over the 60 steps and the sequences. We compare each method to a \emph{reference}: the exact 64-history Kalman bank at $\nu=\infty$, and at $\nu<\infty$ a deterministic quadrature of the exact Bayes filtering recursion on a two-dimensional grid~\cite{bucy1971,kramer1988}, accepted only after grid refinement and domain expansion leave the estimate unchanged. Gaps to the reference are paired: computed per sequence, then averaged, with standard errors over sequences. IMM and robust IMM use the switch probability $p$ that minimizes validation MSE ($p = 1/62$ for both, Appendix~\ref{app:results}). The transformers were trained once each, so their results carry no seed-to-seed spread.
+
+\begin{table}[t]
+\caption{Main test results, 2{,}000 sequences per $\nu$. The first row gives the reference's MSE; other rows give the paired MSE gap to it in percent (negative is better). Avg.\ MSE averages the four test sets. Time is per sequence: transformers on an RTX 5070 Ti in batches of 256; all other methods on one CPU thread of an Apple M3 Pro, except the reference, whose CPU-seconds include its convergence checks. $^\dagger$Exact history bank at $\nu=\infty$, checked quadrature otherwise. $^\ddagger$Told the true mode path; not a valid filter, shown for scale.}
+\label{tab:main}
+\centering\small
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+ & \multicolumn{4}{c}{MSE gap to reference (\%), paired} & & Mode & Time \\
+\cmidrule(lr){2-5}
+Method & $\nu=\infty$ & $\nu=10$ & $\nu=5$ & $\nu=3$ & Avg.\ MSE & acc.\ (\%) & (ms/seq) \\
+\midrule
+Quadrature (reference)$^\dagger$ & 0.2457 & 0.2494 & 0.2426 & 0.2360 & 0.2434 & 86.6 & 1{,}750 \\
+RBPF, $N=1000$ & +0.04 & +0.04 & $-$0.04 & 0.00 & 0.2434 & 86.6 & 26.4 \\
+\addlinespace[2pt]
+Transformer, $d=128$ & +0.53 & +0.61 & +0.74 & +1.23 & 0.2453 & 86.4 & 0.009 \\
+Transformer, $d=64$ & +0.84 & +0.94 & +1.21 & +1.95 & 0.2464 & 86.3 & 0.005 \\
+Transformer, $d=32$ & +2.27 & +2.49 & +2.66 & +3.97 & 0.2503 & 85.7 & 0.004 \\
+\addlinespace[2pt]
+Robust IMM & +0.58 & +0.71 & +1.19 & +2.00 & 0.2461 & 85.8 & 0.180 \\
+IMM & +0.58 & +0.91 & +2.62 & +9.24 & 0.2514 & 85.6 & 0.044 \\
+64-history bank & 0.00 & +0.27 & +1.88 & +7.63 & 0.2492 & 86.3 & 0.670 \\
+Clairvoyant KF$^\ddagger$ & $-$6.14 & $-$6.11 & $-$4.85 & $-$0.39 & 0.2327 & --- & 0.012 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Accuracy across tail weights}
+
+Table~\ref{tab:main} and Figure~\ref{fig:gap} give the main result. The RBPF with $N=1000$ particles matches the reference within Monte Carlo error at every $\nu$ (gaps $+0.04$, $+0.04$, $-0.04$ and $0.00\%$, each with standard error at most $0.04\%$); with $N=10{,}000$ every gap is below $0.01\%$. Two independent computations of the Bayes filter, one by sampling and one by quadrature, therefore agree.
+The RBPF therefore reaches the Bayes optimum on this problem, and the two together give an accurate ceiling for the learned filters.
+
+The width-128 transformer is within $0.53\%$ of the reference under Gaussian noise and within $1.23\%$ at $\nu=3$. Narrower models are further away: width 64 by $0.84$--$1.95\%$ and width 32 by $2.27$--$3.97\%$, with a quarter and a fifteenth of the parameters. For all three widths the gap grows as the tails get heavier, so the model's remaining error is mostly in handling the heavy-tailed noise, not the switch alone.
+
+Classical filters that assume Gaussian noise degrade as $\nu$ falls. The 64-history bank is exact at $\nu=\infty$ but $7.63\%$ above the reference at $\nu=3$; IMM, which also approximates the switch, is $9.24\%$ above. Replacing each IMM mode's Kalman update with the variational Student-$t$ update recovers most of this loss: robust IMM is $2.00\%$ above at $\nu=3$, close to the width-64 transformer and behind the width-128 one. The clairvoyant Kalman filter, which is told the mode path, shows what the switch costs: $6.1\%$ of the reference's error under Gaussian noise. At $\nu=3$ its advantage almost vanishes ($-0.39\% \pm 0.45$), because it is linear: a filter that models the heavy tails but must infer the mode does as well as a linear filter that knows the mode.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/results_gap.pdf}
+\caption{Paired MSE gap to the reference against the degrees of freedom $\nu$ (smaller $\nu$ means heavier tails), with $\pm 1$ standard error. (a) All methods. (b) The methods within $5\%$ of the reference; the RBPF lies under the reference. The clairvoyant KF is told the mode path.}
+\label{fig:gap}
+\end{figure}
+
+\subsection{Response to a regime switch}
+
+Mode accuracy, the fraction of steps at which $P(\text{mode } b) > 0.5$ picks the true mode, is $86$--$87\%$ for every method that estimates the mode (Table~\ref{tab:main}). Even the reference picks the wrong mode at $13\%$ of steps, so this is close to the limit the data allow. Over the 10 steps that start at a switch, the state MSE at $\nu=3$ is $0.2463$ for the reference, $0.2466$ for the RBPF, $0.2532$, $0.2566$ and $0.2639$ for the transformers of width 128, 64 and 32, $0.2595$ for robust IMM and $0.2918$ for IMM. The transformers' gap is concentrated there: at $\nu=3$ width 128 is $0.7\%$ above the reference on sequences without a switch and $1.7\%$ above on sequences with one.
+Figure~\ref{fig:switch}a shows where the transformers lose accuracy. Before the switch their error matches the reference; after it, the error peaks higher and decays more slowly. The excess cumulative error over the 16 steps after the switch, $\Delta^{\mathrm{sw}} = \sum_{k=0}^{15} \big(E^{\mathrm{sw}}(k) - E^{\mathrm{sw}}_{\mathrm{clair}}(k)\big)$, is $0.482$ for the reference at $\nu=3$, $0.588$ for width 128, $0.637$ for width 64, $0.738$ for width 32, $0.673$ for robust IMM and $1.097$ for IMM (Appendix Table~\ref{tab:switch}). The transformers nevertheless detect switches as quickly as the reference: the median number of steps until the new mode's probability exceeds $0.5$ is $4$ for the reference and all three widths, against $5$ for IMM and robust IMM, and $79.5\%$ of switches are detected within 10 steps by width 128 against $79.9\%$ by the reference. The learned filters thus find the switch on time but take longer to recover the state.
+
+Splitting the switching sequences into thirds by $\|A_a - A_b\|_F$ confirms the plan's informal prediction: more different regimes are detected sooner (median delay $5$, $4$, $4$ steps for the reference at $\nu=3$) but cost more error in the transient ($\Delta^{\mathrm{sw}}$ $0.32$, $0.46$, $0.67$). The RBPF, the transformers and robust IMM show the same orderings, and the transformers' excess over the reference also grows with the difference: $+0.03$, $+0.12$, $+0.17$ for width 128. For IMM and the bank the excess error is largest in the middle third, where a few extreme noise draws dominate filters that assume Gaussian noise (Appendix Table~\ref{tab:tertile}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/results_switch.pdf}
+\caption{Switch response at $\nu=3$. (a) State MSE aligned at the switch, $E^{\mathrm{sw}}(k)$, over the 1{,}060 switching test sequences. (b) Solid: mean probability of the new mode after a real switch. Dotted: mean probability of the wrong mode around an outlier of $20$ noise standard deviations injected at $t_o=30$ into no-switch sequences. A real switch moves every method's belief within a few steps; a single outlier barely does. The clairvoyant KF's dip just after the switch is real: its own covariance trace dips by the same amount.}
+\label{fig:switch}
+\end{figure}
+
+\subsection{Response to outliers}
+
+We add $a\sqrt{r}$ to $y_{30}$, for $a \in \{0,1,2,3,5,10,20\}$, in 500 no-switch sequences per $\nu$, and measure the \emph{influence}: the change in $\hat x_{30}$ projected onto the direction $Pc$ of a Kalman gain, scaled so that a Kalman filter with $R=r$ gives exactly $a$ (Figure~\ref{fig:influence}). The scaling uses the clairvoyant filter's predicted covariance $P$, which does not depend on the data.
+
+Under Gaussian noise (Figure~\ref{fig:influence}a) the exact Bayes filter follows its model: a $20\sigma$ residual is real signal, so the reference moves by $23.3$ standard deviations, more than the Kalman filter, because the outlier also pulls its belief toward the other mode ($P(\text{mode } b)$ moves by $0.82$ on average). The transformers do the opposite. Their influence peaks near $a=10$ ($5.7$ for width 128) and falls to $2.5$--$3.7$ at $a=20$: they treat a $20\sigma$ residual as an outlier even when told the noise is Gaussian, so their error over $t=30..40$ is $0.30$, against $3.32$ for the reference and $3.26$ for the RBPF. This is the one place where a learned filter beats the Bayes filter, and only because the test departs from the model the Bayes filter was given.
+
+At $\nu=3$ (Figure~\ref{fig:influence}b) the reference's influence curve redescends as theory predicts: it rises to $2.6$ at $a=3$ and falls to $0.39$ at $a=20$. Robust IMM, which uses the same likelihood, follows it closely. The transformers redescend up to $a=10$ (influence $0.94$ for width 128, close to the reference's $1.01$) but rise again at $a=20$ ($1.41$, $1.77$, $2.37$ for widths 128, 64, 32): outliers this large are rare in training. IMM and the bank stay on the Kalman line. A single outlier moves the reference's mode probability by at most $0.18$ on average, and the transformers' by at most $0.21$--$0.24$, while a real switch moves it to near $1$ within about five steps (Figure~\ref{fig:switch}b). The RBPF departs from the reference only at the largest outlier: at $a=20$ its influence is $0.96$ against $0.39$, and its error over $t=30..40$ is $0.232$ against $0.215$. It draws $\lambda_t$ from the prior, so few of its 1{,}000 particles draw a $\lambda_{30}$ small enough to explain a $20\sigma$ residual, and the weights collapse onto those few.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/results_influence.pdf}
+\caption{Influence of an outlier of $a$ noise standard deviations at $t_o = 30$ on $\hat x_{30}$, in noise standard deviations along the gain direction $Pc$; a Kalman filter gives the diagonal. (a) Gaussian noise: the Bayes filters follow the model and move further than the Kalman filter, while the transformers reject the largest outliers. (b) $\nu=3$: the reference and robust IMM redescend; the transformers redescend up to $a=10$.}
+\label{fig:influence}
+\end{figure}
+
+\subsection{Accuracy against compute}
+
+Figure~\ref{fig:cost} places each method by cost per sequence and gap at $\nu=3$. The reference costs $1.4$--$2.5$ CPU-seconds per sequence, including the finer grids that verify convergence. The RBPF matches it at $N=1000$ for $26$\,ms per sequence on one CPU thread; with $N=100$ it costs $2.6$\,ms and is $0.81\%$ above. The transformers take $3.7$--$8.6\,\mu$s per sequence in GPU batches of 256 and $0.10$--$0.34$\,ms on a CPU in the same batches. One sequence at a time takes about $0.65$\,ms on the GPU for all three widths, so that figure is set by per-call overhead, not model size. In batches, width 128 is about $3{,}000$ times cheaper than the RBPF at $N=1000$ and $1.2\%$ less accurate at $\nu=3$. Robust IMM is the cheapest classical filter within $2\%$ of the reference ($0.18$\,ms).
+The hardware differs across methods (Table~\ref{tab:main} caption), so the comparison is accurate to within an order of magnitude, not a factor of two; the separations it shows are three orders of magnitude or more.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/results_cost.pdf}
+\caption{MSE gap to the reference at $\nu=3$ against time per sequence (log scale). The RBPF curve runs over $N = 100, 300, 1000, 3000, 10000$ particles. Transformers: filled markers in batches of 256 on a GPU, hollow markers one sequence at a time.}
+\label{fig:cost}
+\end{figure}
+
+\paragraph{Limitations of these results.}
+Each transformer width was trained with one seed, so the standard errors reflect the test sample only, not training variability. The ordering of the widths is the same on all four test sets, but the size of the gaps between them may change with the seed. The injection sets contain no switches, which favours filters with a low switch rate such as robust IMM there; they test robustness, not optimality. The reference at $\nu<\infty$ is a convergence-checked numerical approximation, not an exact optimum, although the RBPF agrees with it to within Monte Carlo error. The RBPF draws $\lambda_t$ from its prior, so an outlier of $20$ standard deviations at $\nu=3$ leaves few particles with a small enough $\lambda_t$; this raises its error in that window above the reference's (Appendix Table~\ref{tab:inject}).
+
+% =====================================================================
+% Appendix material: place after the references (e.g. under \appendix).
+% =====================================================================
+\section{Additional results}\label{app:results}
+
+\paragraph{IMM switch probability.} Chosen by validation MSE over seven values from $p=0.002$ to $p=0.1$ (\texttt{reports/imm\_tuning.json}) on the 2{,}000 validation sequences, which mix tail weights as in training; $p=1/62$, the prior's average switch rate inside the window, was best for both IMM and robust IMM.
+
+\begin{table}[h]
+\caption{Main test results in full. Standard errors are over the 2{,}000 sequences of each test set; medians come with percentile-bootstrap 95\% intervals (2{,}000 resamples).}
+\label{tab:full}
+\centering\scriptsize
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Method & $\nu=\infty$ & $\nu=10$ & $\nu=5$ & $\nu=3$ \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Mean state MSE $\pm$ s.e.\ over 2{,}000 sequences}} \\
+Quadrature (reference)$^\dagger$ & 0.2457 $\pm$ 0.0030 & 0.2494 $\pm$ 0.0036 & 0.2426 $\pm$ 0.0030 & 0.2360 $\pm$ 0.0038 \\
+RBPF, $N=1000$ & 0.2458 $\pm$ 0.0030 & 0.2495 $\pm$ 0.0036 & 0.2425 $\pm$ 0.0030 & 0.2360 $\pm$ 0.0038 \\
+Transformer, $d=128$ & 0.2470 $\pm$ 0.0030 & 0.2509 $\pm$ 0.0036 & 0.2444 $\pm$ 0.0031 & 0.2389 $\pm$ 0.0039 \\
+Transformer, $d=64$ & 0.2477 $\pm$ 0.0030 & 0.2517 $\pm$ 0.0037 & 0.2455 $\pm$ 0.0031 & 0.2406 $\pm$ 0.0039 \\
+Transformer, $d=32$ & 0.2512 $\pm$ 0.0030 & 0.2556 $\pm$ 0.0038 & 0.2490 $\pm$ 0.0032 & 0.2453 $\pm$ 0.0040 \\
+Robust IMM & 0.2471 $\pm$ 0.0030 & 0.2512 $\pm$ 0.0036 & 0.2455 $\pm$ 0.0031 & 0.2407 $\pm$ 0.0038 \\
+IMM & 0.2471 $\pm$ 0.0030 & 0.2517 $\pm$ 0.0036 & 0.2489 $\pm$ 0.0031 & 0.2578 $\pm$ 0.0045 \\
+64-history bank & 0.2457 $\pm$ 0.0030 & 0.2501 $\pm$ 0.0036 & 0.2471 $\pm$ 0.0031 & 0.2540 $\pm$ 0.0043 \\
+Clairvoyant KF$^\ddagger$ & 0.2306 $\pm$ 0.0028 & 0.2342 $\pm$ 0.0034 & 0.2308 $\pm$ 0.0029 & 0.2350 $\pm$ 0.0038 \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Paired gap to the reference, \% $\pm$ s.e.}} \\
+RBPF, $N=1000$ & +0.04 $\pm$ 0.02 & +0.04 $\pm$ 0.02 & $-$0.04 $\pm$ 0.04 & 0.00 $\pm$ 0.04 \\
+Transformer, $d=128$ & +0.53 $\pm$ 0.09 & +0.61 $\pm$ 0.12 & +0.74 $\pm$ 0.10 & +1.23 $\pm$ 0.21 \\
+Transformer, $d=64$ & +0.84 $\pm$ 0.12 & +0.94 $\pm$ 0.15 & +1.21 $\pm$ 0.13 & +1.95 $\pm$ 0.29 \\
+Transformer, $d=32$ & +2.27 $\pm$ 0.19 & +2.49 $\pm$ 0.25 & +2.66 $\pm$ 0.21 & +3.97 $\pm$ 0.35 \\
+Robust IMM & +0.58 $\pm$ 0.09 & +0.71 $\pm$ 0.09 & +1.19 $\pm$ 0.10 & +2.00 $\pm$ 0.17 \\
+IMM & +0.58 $\pm$ 0.09 & +0.91 $\pm$ 0.10 & +2.62 $\pm$ 0.21 & +9.24 $\pm$ 0.98 \\
+64-history bank & 0.00 $\pm$ 0.00 & +0.27 $\pm$ 0.04 & +1.88 $\pm$ 0.20 & +7.63 $\pm$ 0.85 \\
+Clairvoyant KF$^\ddagger$ & $-$6.14 $\pm$ 0.25 & $-$6.11 $\pm$ 0.26 & $-$4.85 $\pm$ 0.32 & $-$0.39 $\pm$ 0.45 \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Median per-sequence MSE [bootstrap 95\% CI]}} \\
+Quadrature (reference)$^\dagger$ & 0.207 [0.203, 0.212] & 0.209 [0.205, 0.213] & 0.208 [0.204, 0.213] & 0.193 [0.190, 0.197] \\
+RBPF, $N=1000$ & 0.207 [0.203, 0.211] & 0.209 [0.205, 0.213] & 0.208 [0.204, 0.213] & 0.193 [0.190, 0.197] \\
+Transformer, $d=128$ & 0.209 [0.204, 0.212] & 0.210 [0.206, 0.214] & 0.209 [0.205, 0.214] & 0.196 [0.192, 0.200] \\
+Transformer, $d=64$ & 0.209 [0.205, 0.212] & 0.211 [0.207, 0.215] & 0.210 [0.207, 0.215] & 0.197 [0.193, 0.201] \\
+Transformer, $d=32$ & 0.213 [0.209, 0.217] & 0.213 [0.210, 0.218] & 0.213 [0.208, 0.218] & 0.202 [0.198, 0.205] \\
+Robust IMM & 0.208 [0.204, 0.211] & 0.210 [0.206, 0.214] & 0.211 [0.207, 0.215] & 0.198 [0.194, 0.202] \\
+IMM & 0.208 [0.204, 0.212] & 0.210 [0.206, 0.214] & 0.213 [0.211, 0.218] & 0.209 [0.205, 0.214] \\
+64-history bank & 0.207 [0.203, 0.211] & 0.209 [0.205, 0.213] & 0.212 [0.209, 0.216] & 0.206 [0.201, 0.211] \\
+Clairvoyant KF$^\ddagger$ & 0.194 [0.191, 0.198] & 0.195 [0.191, 0.200] & 0.198 [0.195, 0.203] & 0.193 [0.188, 0.196] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\caption{Switch response on the switching test sequences. Post: MSE over the 10 steps starting at the switch. $\Delta^{\mathrm{sw}}$: excess cumulative error over $k=0..15$ against the clairvoyant KF. $R$: first $k \ge 0$ after which $E^{\mathrm{sw}}(k)$ stays within $10\%$ of the clairvoyant KF's ($>15$: never within the window). Delay: median steps until the new mode's probability exceeds $0.5$ (fraction detected within 10 steps).}
+\label{tab:switch}
+\centering\scriptsize
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+ & \multicolumn{4}{c}{$\nu=\infty$} & & \multicolumn{4}{c}{$\nu=3$} \\
+\cmidrule(lr){2-5}\cmidrule(lr){7-10}
+Method & Post & $\Delta^{\mathrm{sw}}$ & $R$ & Delay & & Post & $\Delta^{\mathrm{sw}}$ & $R$ & Delay \\
+\midrule
+Quadrature (reference)$^\dagger$ & 0.2655 & 0.780 & 10 & 4 (79\%) & & 0.2463 & 0.482 & 5 & 4 (80\%) \\
+RBPF, $N=1000$ & 0.2661 & 0.787 & 10 & 4 (79\%) & & 0.2466 & 0.485 & 5 & 4 (80\%) \\
+Transformer, $d=128$ & 0.2716 & 0.858 & 12 & 4 (78\%) & & 0.2532 & 0.588 & 5 & 4 (80\%) \\
+Transformer, $d=64$ & 0.2728 & 0.874 & 12 & 4 (77\%) & & 0.2566 & 0.637 & 8 & 4 (79\%) \\
+Transformer, $d=32$ & 0.2750 & 0.907 & 13 & 4 (80\%) & & 0.2639 & 0.738 & 11 & 4 (80\%) \\
+Robust IMM & 0.2732 & 0.885 & 11 & 4 (75\%) & & 0.2595 & 0.673 & 5 & 5 (76\%) \\
+IMM & 0.2732 & 0.885 & 11 & 4 (75\%) & & 0.2918 & 1.097 & $>15$ & 5 (72\%) \\
+64-history bank & 0.2655 & 0.780 & 10 & 4 (79\%) & & 0.2833 & 0.946 & 11 & 4 (77\%) \\
+Clairvoyant KF$^\ddagger$ & 0.1954 & 0.000 & 0 & --- & & 0.1974 & 0.000 & 0 & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\caption{Switch response at $\nu=3$ by thirds of $\|A_a - A_b\|_F$, from the most similar regime pairs to the most different.}
+\label{tab:tertile}
+\centering\scriptsize
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{$\Delta^{\mathrm{sw}}$} & \multicolumn{3}{c}{Median delay (steps)} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Method & similar & middle & different & similar & middle & different \\
+\midrule
+Quadrature (reference)$^\dagger$ & 0.323 & 0.455 & 0.667 & 5 & 4 & 4 \\
+RBPF, $N=1000$ & 0.328 & 0.462 & 0.665 & 5 & 4 & 4 \\
+Transformer, $d=128$ & 0.356 & 0.574 & 0.835 & 5 & 4 & 4 \\
+Transformer, $d=64$ & 0.359 & 0.601 & 0.949 & 5 & 5 & 4 \\
+Transformer, $d=32$ & 0.401 & 0.703 & 1.107 & 5 & 4 & 4 \\
+Robust IMM & 0.444 & 0.649 & 0.927 & 6 & 5 & 4 \\
+IMM & 0.663 & 1.449 & 1.179 & 7 & 5 & 4 \\
+64-history bank & 0.592 & 1.290 & 0.956 & 5 & 4 & 4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\caption{Outlier injection, 500 no-switch sequences per $\nu$, outlier of $a$ noise standard deviations at $t_o=30$. Top: state MSE over $t = 30..40$. Bottom: mean over sequences of the largest change in $P(\text{mode } b)$ over $t=30..40$ caused by the outlier.}
+\label{tab:inject}
+\centering\scriptsize
+\begin{tabular}{@{}lrrrrrrrrrr@{}}
+\toprule
+ & \multicolumn{5}{c}{$\nu=\infty$: MSE over $t=30..40$} & \multicolumn{5}{c}{$\nu=3$: MSE over $t=30..40$} \\
+\cmidrule(lr){2-6}\cmidrule(lr){7-11}
+Method & $a=0$ & $a=3$ & $a=5$ & $a=10$ & $a=20$ & $a=0$ & $a=3$ & $a=5$ & $a=10$ & $a=20$ \\
+\midrule
+Quadrature (reference)$^\dagger$ & 0.213 & 0.263 & 0.358 & 0.880 & 3.323 & 0.203 & 0.244 & 0.250 & 0.223 & 0.215 \\
+RBPF, $N=1000$ & 0.213 & 0.263 & 0.359 & 0.915 & 3.262 & 0.203 & 0.244 & 0.252 & 0.227 & 0.232 \\
+Transformer, $d=128$ & 0.214 & 0.261 & 0.328 & 0.387 & 0.304 & 0.205 & 0.245 & 0.260 & 0.239 & 0.245 \\
+Transformer, $d=64$ & 0.215 & 0.261 & 0.324 & 0.343 & 0.298 & 0.208 & 0.249 & 0.272 & 0.254 & 0.261 \\
+Transformer, $d=32$ & 0.218 & 0.265 & 0.321 & 0.336 & 0.293 & 0.213 & 0.256 & 0.289 & 0.284 & 0.286 \\
+Robust IMM & 0.211 & 0.260 & 0.355 & 0.880 & 3.396 & 0.201 & 0.239 & 0.236 & 0.219 & 0.214 \\
+IMM & 0.211 & 0.260 & 0.355 & 0.880 & 3.396 & 0.219 & 0.266 & 0.361 & 0.911 & 3.462 \\
+64-history bank & 0.213 & 0.263 & 0.358 & 0.880 & 3.323 & 0.220 & 0.269 & 0.366 & 0.894 & 3.326 \\
+Clairvoyant KF$^\ddagger$ & 0.206 & 0.249 & 0.324 & 0.675 & 2.072 & 0.204 & 0.245 & 0.317 & 0.653 & 1.993 \\
+\midrule
+\multicolumn{11}{@{}l}{\emph{Mean largest change in $P(\text{mode } b)$ over $t=30..40$, against $a=0$}} \\
+Quadrature (reference)$^\dagger$ & 0.000 & 0.188 & 0.347 & 0.635 & 0.816 & 0.000 & 0.173 & 0.178 & 0.105 & 0.085 \\
+RBPF, $N=1000$ & 0.000 & 0.191 & 0.348 & 0.637 & 0.803 & 0.000 & 0.181 & 0.199 & 0.187 & 0.253 \\
+Transformer, $d=128$ & 0.000 & 0.178 & 0.289 & 0.314 & 0.175 & 0.000 & 0.173 & 0.209 & 0.163 & 0.146 \\
+Transformer, $d=64$ & 0.000 & 0.174 & 0.280 & 0.285 & 0.243 & 0.000 & 0.178 & 0.228 & 0.202 & 0.208 \\
+Transformer, $d=32$ & 0.000 & 0.180 & 0.267 & 0.248 & 0.219 & 0.000 & 0.177 & 0.239 & 0.230 & 0.218 \\
+Robust IMM & 0.000 & 0.170 & 0.318 & 0.608 & 0.815 & 0.000 & 0.140 & 0.135 & 0.112 & 0.103 \\
+IMM & 0.000 & 0.170 & 0.318 & 0.608 & 0.815 & 0.000 & 0.176 & 0.332 & 0.632 & 0.826 \\
+64-history bank & 0.000 & 0.188 & 0.347 & 0.635 & 0.816 & 0.000 & 0.190 & 0.354 & 0.657 & 0.816 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\caption{Cost per sequence and accuracy at $\nu = 3$.}
+\label{tab:cost}
+\centering\scriptsize
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Method & ms/seq & Gap at $\nu=3$ (\%) & Hardware \\
+\midrule
+Quadrature (reference)$^\dagger$ & 1.75e+03 & 0.00 & CPU, 8 processes; CPU-s incl.\ checks \\
+RBPF, $N=100$ & 2.6 & +0.81 & Apple M3 Pro, 1 thread \\
+RBPF, $N=300$ & 7.77 & +0.35 & Apple M3 Pro, 1 thread \\
+RBPF, $N=1000$ & 26.4 & 0.00 & Apple M3 Pro, 1 thread \\
+RBPF, $N=3000$ & 77.8 & +0.06 & Apple M3 Pro, 1 thread \\
+RBPF, $N=10000$ & 257 & 0.00 & Apple M3 Pro, 1 thread \\
+Robust IMM & 0.18 & +2.00 & Apple M3 Pro, 1 thread \\
+IMM & 0.0437 & +9.24 & Apple M3 Pro, 1 thread \\
+64-history bank & 0.67 & +7.63 & Apple M3 Pro, 1 thread \\
+Clairvoyant KF$^\ddagger$ & 0.0123 & $-$0.39 & Apple M3 Pro, 1 thread \\
+Transformer, $d=128$ & 0.00864 & +1.23 & RTX 5070 Ti, batch 256 \\
+Transformer, $d=128$ & 0.646 & +1.23 & RTX 5070 Ti, batch 1 \\
+Transformer, $d=128$ & 0.341 & +1.23 & CPU, batch 256 \\
+Transformer, $d=64$ & 0.00505 & +1.95 & RTX 5070 Ti, batch 256 \\
+Transformer, $d=64$ & 0.654 & +1.95 & RTX 5070 Ti, batch 1 \\
+Transformer, $d=64$ & 0.156 & +1.95 & CPU, batch 256 \\
+Transformer, $d=32$ & 0.00366 & +3.97 & RTX 5070 Ti, batch 256 \\
+Transformer, $d=32$ & 0.666 & +3.97 & RTX 5070 Ti, batch 1 \\
+Transformer, $d=32$ & 0.101 & +3.97 & CPU, batch 256 \\
+\bottomrule
+\end{tabular}
+\end{table}

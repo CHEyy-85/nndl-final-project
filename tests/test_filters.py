@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src import generator as g  # noqa: E402
-from src.filters import bank64, imm, mode_histories, rbpf  # noqa: E402
+from src.filters import bank64, imm, kf_clair, mode_histories, rbpf  # noqa: E402
 from src.kalman import kf_predict, kf_update, switch_hazard, vb_update  # noqa: E402
 
 
@@ -189,3 +189,19 @@ def test_robust_imm_runs_on_mixed_tails():
     b = g.generate(40, 12)
     out = imm(b["y"], b["A"], b["c"], b["u"], p=0.01, robust=True)
     assert np.isfinite(out["x_hat"]).all() and np.isfinite(out["p_b"]).all()
+
+
+def test_kf_clair_is_bank_restricted_to_the_true_path(gauss_batch):
+    """With the true path's history forced, the bank's weighted mean is that history's KF."""
+    b = gauss_batch
+    out = kf_clair(b["y"], b["A"], b["c"], b["s"])["x_hat"]
+    J = len(b["y"])
+    m, P = np.zeros((J, 2)), np.broadcast_to(np.eye(2), (J, 2, 2)).copy()
+    for k in range(g.T):
+        A_k = b["A"][np.arange(J), b["s"][:, k]]
+        m, P = kf_predict(m, P, A_k, b["q"])
+        m, P, _ = kf_update(m, P, b["y"][:, k], b["c"], b["r"])
+        assert np.allclose(out[:, k], m)
+    # told the mode, it beats the exact Bayes bank that is not
+    e = lambda xh: ((xh - b["x"][:, 1:]) ** 2).sum(-1).mean()
+    assert e(out) < e(bank64(b["y"], b["A"], b["c"])["x_hat"])

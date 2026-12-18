@@ -143,7 +143,7 @@ Every function takes the variance `r` and computes $r_\nu$ inside.
 ```
 src/generator.py                the generator: generate, train_stream, make_tokens, a_path, inject, load, save
 src/kalman.py                   kf_predict, kf_update, vb_update and switch_hazard
-src/filters.py                  bank64 (exact for Gaussian noise), imm, robust IMM and rbpf
+src/filters.py                  kf_clair, bank64 (exact for Gaussian noise), imm, robust IMM and rbpf
 src/transformer.py              FilterTransformer, the causal state and mode estimator
 src/training.py                 sampling, device selection, loss, learning rate and validation
 scripts/train_transformer.py    train or resume a run
@@ -152,6 +152,9 @@ scripts/compare_widths.py       score all three widths and bootstrap paired test
 scripts/plot_widths.py          create the width comparison figure from the scores
 scripts/time_widths.py          time the three selected checkpoints on CUDA
 scripts/run_rtx.py              set up CUDA PyTorch on Windows and launch the full run
+scripts/run_baselines.py        tune IMM on val, write results/<baseline>/, time the baselines
+scripts/evaluate_all.py         score every results/ folder -> reports/results_all.json
+scripts/make_results_figures.py results figures (figures/results_*) and report/results_tables.tex
 tests/test_generator.py         the generator checks in Section 7
 tests/test_filters.py           Kalman updates and baseline filters
 tests/test_transformer.py       output shapes, causality and prediction format
@@ -409,3 +412,20 @@ python scripts/audit_benchmarks.py
 The audit checks all nine datasets, source and implementation hashes, covariance
 validity, numerical convergence, and that future injections do not change past
 estimates. Its record is saved in `reports/numerical_audit.json`.
+
+### 15. Results section: every method on every test file
+
+The classical baselines write the same prediction files as the transformer. IMM's
+switch probability is chosen on `data/val/val.npz` (`reports/imm_tuning.json`).
+The RBPF sweep over N runs on the main files only. Timing uses one CPU thread.
+
+```sh
+python scripts/run_baselines.py tune
+python scripts/run_baselines.py run --workers 8      # about 15 minutes on an M3 Pro
+python scripts/run_baselines.py time
+python scripts/evaluate_all.py
+python scripts/make_results_figures.py
+```
+
+`report/results.tex` is the results section for the NeurIPS report. It needs
+`booktabs` and `graphicx`, and reads the figures from `figures/`.

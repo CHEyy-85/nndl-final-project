@@ -1,5 +1,7 @@
 """Baseline filters that output in the README Section 5 format (x_hat, p_b).
 
+kf_clair : clairvoyant Kalman filter, told the true mode path; Gaussian noise of
+         variance r (the best linear filter given the modes at every nu).
 bank64 : exact Bayes over the 64 mode histories, Gaussian noise of variance r.
          Exact at nu = inf; used to validate the particle filter.
 imm    : interacting multiple model, Markov switching with probability p; robust=True
@@ -18,6 +20,27 @@ from scipy.special import gammaln
 
 from src.generator import Q, R, TAU_MIN, TAU_MAX
 from src.kalman import kf_predict, kf_update, switch_hazard, vb_update
+
+
+# ---------------------------------------------------------------------------
+# Clairvoyant Kalman filter
+# ---------------------------------------------------------------------------
+
+def kf_clair(y, A, c, s, q=Q, r=R):
+    """Kalman filter told the true mode path s (J, T); noise treated as Gaussian, variance r.
+
+    Not a lower bound when nu < inf: it is linear and uses R = r, so a filter that
+    models the Student-t noise can beat it. Returns {"x_hat": (J, T, 2)}.
+    """
+    J, T = y.shape
+    A_path = A[np.arange(J)[:, None], s]                      # (J, T, 2, 2)
+    m, P = np.zeros((J, 2)), np.broadcast_to(np.eye(2), (J, 2, 2)).copy()
+    x_hat = np.zeros((J, T, 2))
+    for k in range(T):
+        m, P = kf_predict(m, P, A_path[:, k], q)
+        m, P, _ = kf_update(m, P, y[:, k], c, r)
+        x_hat[:, k] = m
+    return {"x_hat": x_hat}
 
 
 # ---------------------------------------------------------------------------
